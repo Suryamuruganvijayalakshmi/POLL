@@ -7,8 +7,8 @@
 (function () {
   'use strict';
 
-  const STORAGE_KEY = 'classpoll_bam_store_v6';
-  const SESSION_KEY = 'classpoll_bam_session_v6';
+  const STORAGE_KEY = 'classpoll_bam_store_v7';
+  const SESSION_KEY = 'classpoll_bam_session_v7';
   const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
   const ADMIN_DEFAULT_PW = 'AIML@2029';
 
@@ -123,9 +123,11 @@
       return {
         id: `usr_${regNo.toLowerCase()}`,
         regNo,
+        classroomId: 'cls_aiml_2025_2029',
         aliases: isSurya ? ['BAM057'] : [],
         name,
         role: isSurya ? 'admin' : 'student',
+        isSuperAdmin: isSurya,
         inRoster: true,
         active: true,
         passwordHash: null,
@@ -137,10 +139,12 @@
 
     users.push({
       id: 'usr_admin_elankeerthana',
+      classroomId: 'cls_aiml_2025_2029',
       regNo: 'ELANKEERTHANA',
       aliases: [],
       name: 'ELANKEERTHANA',
       role: 'admin',
+      isSuperAdmin: false,
       inRoster: false,
       active: true,
       passwordHash: null,
@@ -149,7 +153,11 @@
       createdAt: nowIso
     });
 
-    return { meta: { version: 6 }, users, polls: [], responses: [] };
+    const classrooms = [
+      { id: 'cls_aiml_2025_2029', name: 'AIML 2025-2029', section: 'BAM', code: 'AIML-2025-2029', status: 'approved', requestedByName: 'SURYA V M', requestedByRegNo: '927625BAM057', createdAt: nowIso }
+    ];
+
+    return { meta: { version: 7 }, classrooms, users, polls: [], responses: [] };
   }
 
   let mem = null;
@@ -160,7 +168,7 @@
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
         mem = JSON.parse(raw);
-        if (mem && mem.meta && mem.meta.version === 6) return mem;
+        if (mem && mem.meta && mem.meta.version === 7) return mem;
       }
     } catch { /* ignore */ }
     mem = seedStore();
@@ -222,8 +230,22 @@
     return p.status !== 'open' || Boolean(p.deadline && Date.parse(p.deadline) <= Date.now());
   }
 
-  function sanitizeSelf(u) {
-    return { id: u.id, regNo: u.regNo, aliases: u.aliases || [], name: u.name, role: u.role, inRoster: u.inRoster !== false, mustChangePassword: Boolean(u.mustChangePassword || !u.passwordHash), hasCustomPassword: Boolean(u.passwordHash && !u.mustChangePassword), createdAt: u.createdAt };
+  function sanitizeSelf(u, cls) {
+    return {
+      id: u.id,
+      classroomId: u.classroomId || 'cls_aiml_2025_2029',
+      classroomName: cls ? cls.name : 'AIML 2025-2029',
+      classroomSection: cls ? cls.section || '' : 'BAM',
+      regNo: u.regNo,
+      aliases: u.aliases || [],
+      name: u.name,
+      role: u.role,
+      isSuperAdmin: Boolean(u.isSuperAdmin),
+      inRoster: u.inRoster !== false,
+      mustChangePassword: Boolean(u.mustChangePassword || !u.passwordHash),
+      hasCustomPassword: Boolean(u.passwordHash && !u.mustChangePassword),
+      createdAt: u.createdAt
+    };
   }
 
   function sanitizeAdmin(u) {
@@ -322,6 +344,20 @@
 
     if (method === 'GET' && path === '/api/health') {
       return { ok: true, mode: 'preview', className: '2025 BAM', totalStudents: roster(s).length };
+    }
+
+    if (method === 'POST' && path === '/api/classrooms/request') {
+      const name = (body.name || '').trim();
+      const adminReg = normReg(body.adminRegNo || '');
+      if (name.length < 3 || !body.adminName || adminReg.length < 3 || !body.password || body.password.length < 6) {
+        fail(400, 'Please fill in all fields (password min 6 characters).');
+      }
+      if (findUser(s, adminReg)) fail(409, `"${adminReg}" is already registered.`);
+      const clsId = genId('cls');
+      s.classrooms.push({ id: clsId, name, section: (body.section || '').trim().toUpperCase(), code: clsId.toUpperCase(), status: 'pending', requestedByName: body.adminName.trim().toUpperCase(), requestedByRegNo: adminReg, createdAt: new Date().toISOString() });
+      s.users.push({ id: genId('usr'), classroomId: clsId, regNo: adminReg, aliases: [], name: body.adminName.trim().toUpperCase(), role: 'admin', isSuperAdmin: false, inRoster: false, active: false, passwordHash: makeHash(body.password), mustChangePassword: false, hasCustomPassword: true, createdAt: new Date().toISOString() });
+      saveStore();
+      return { ok: true, message: `Classroom "${name}" requested! Waiting for SURYA V M (BAM057) approval.` };
     }
 
     if (method === 'POST' && path === '/api/auth/login') {
@@ -431,6 +467,28 @@
       s.responses = s.responses.filter((r) => !(r.pollId === poll.id && r.userId === user.id));
       saveStore();
       return { ok: true, poll: serializePoll(s, poll, user), message: 'Your response was removed.' };
+    }
+
+    if (path.startsWith('/api/super/')) {
+      if (!user.isSuperAdmin) fail(403, 'Only SURYA V M (BAM057) can approve classrooms.');
+      if (method === 'GET' && path === '/api/super/classrooms') {
+        const list = (s.classrooms || []).map((c) => ({
+          ...c,
+          studentCount: s.users.filter((u) => (u.classroomId || 'cls_aiml_2025_2029') === c.id && u.inRoster && u.active).length,
+          pollCount: s.polls.filter((p) => (p.classroomId || 'cls_aiml_2025_2029') === c.id).length
+        }));
+        return { classrooms: list };
+      }
+      const dm = path.match(/^\/api\/super\/classrooms\/([^/]+)\/decision$/);
+      if (dm && method === 'POST') {
+        const c = (s.classrooms || []).find((x) => x.id === decodeURIComponent(dm[1]));
+        if (!c) fail(404, 'Classroom not found.');
+        c.status = body.decision === 'approved' ? 'approved' : 'rejected';
+        const reqUser = s.users.find((u) => u.classroomId === c.id && u.regNo === c.requestedByRegNo);
+        if (reqUser) reqUser.active = c.status === 'approved';
+        saveStore();
+        return { ok: true, message: c.status === 'approved' ? `Approved "${c.name}"!` : `Rejected "${c.name}".` };
+      }
     }
 
     if (path.startsWith('/api/admin/')) {

@@ -11,6 +11,7 @@
     sessionExpiresAt: null,
     polls: [],
     students: [],
+    classrooms: [],
     activeTab: 'open', // student: 'open' | 'closed' | 'account' | 'participants'; admin: 'open' | 'students' | 'account' | 'participants'
     adminPollFilter: 'open', // 'open' | 'closed' | 'all'
     participantsPollId: null,
@@ -195,6 +196,12 @@
     if (state.user.role === 'admin') {
       const stuData = await api('GET', '/api/admin/students');
       state.students = stuData.students || [];
+    }
+    if (state.user.isSuperAdmin) {
+      try {
+        const clsData = await api('GET', '/api/super/classrooms');
+        state.classrooms = clsData.classrooms || [];
+      } catch { /* ignore */ }
     }
     if (state.activeTab === 'participants' && state.participantsPollId) {
       try {
@@ -404,10 +411,20 @@
               </div>
             </div>
           </div>
+
+          <button type="button" class="btn btn-soft btn-block mt-10" id="open-create-cls-btn">+ Create a new classroom</button>
         </div>
-        <p class="auth-privacy-note">Once signed in, you won’t need to log in again on this browser unless you tap Sign out.</p>
+        <p class="auth-privacy-note">New classrooms require approval from <strong>SURYA V M (BAM057)</strong> before students and admins can sign in.</p>
       </main>
     `;
+
+    const createClsBtn = document.getElementById('open-create-cls-btn');
+    if (createClsBtn) {
+      createClsBtn.addEventListener('click', () => {
+        state.modal = { type: 'create-classroom', error: '', successMsg: '' };
+        renderModal();
+      });
+    }
 
     document.getElementById('login-form').addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -447,7 +464,9 @@
   // -------------------------------------------------------------------------
   function renderAppShell() {
     const isAdmin = state.user.role === 'admin';
+    const isSuper = Boolean(state.user.isSuperAdmin);
     const openCount = state.polls.filter((p) => !p.isClosed).length;
+    const pendingClsCount = isSuper ? state.classrooms.filter((c) => c.status === 'pending').length : 0;
     const pendingCount = isAdmin
       ? openCount
       : state.polls.filter((p) => !p.isClosed && !p.myResponse).length;
@@ -456,6 +475,7 @@
       ? [
           { id: 'open', label: 'Open polls', icon: ICONS.polls, badge: openCount || null },
           { id: 'students', label: 'Students', icon: ICONS.users, badge: null },
+          ...(isSuper ? [{ id: 'classrooms', label: 'Classrooms', icon: ICONS.archive, badge: pendingClsCount || null }] : []),
           { id: 'account', label: 'Account', icon: ICONS.user, badge: null }
         ]
       : [
@@ -475,6 +495,8 @@
       bodyHtml = renderParticipantsView();
     } else if (state.activeTab === 'students' && isAdmin) {
       bodyHtml = renderAdminStudentsView();
+    } else if (state.activeTab === 'classrooms' && isSuper) {
+      bodyHtml = renderSuperClassroomsView();
     } else {
       bodyHtml = renderAccountView();
     }
@@ -557,6 +579,8 @@
       bindParticipantsHandlers();
     } else if (state.activeTab === 'students' && isAdmin) {
       bindAdminStudentsHandlers();
+    } else if (state.activeTab === 'classrooms' && isSuper) {
+      bindSuperClassroomsHandlers();
     } else if (state.activeTab === 'account') {
       bindAccountHandlers();
     }
@@ -826,7 +850,7 @@
       <div class="page-header">
         <div>
           <h1 class="page-title">Open polls</h1>
-          <p class="page-subtitle">${studentCount} students in class roster · ${openCount} open poll${openCount === 1 ? '' : 's'}.</p>
+          <p class="page-subtitle">${esc(state.user.classroomName || 'AIML 2025-2029')} · ${studentCount} students · ${openCount} open poll${openCount === 1 ? '' : 's'}.</p>
         </div>
         <button type="button" class="btn btn-primary" id="create-poll-btn">${ICONS.plus} Create poll</button>
       </div>
@@ -1315,6 +1339,99 @@
   }
 
   // -------------------------------------------------------------------------
+  // Super Admin: Classroom Approvals (SURYA V M / BAM057 ONLY)
+  // -------------------------------------------------------------------------
+  function renderSuperClassroomsView() {
+    const pending = state.classrooms.filter((c) => c.status === 'pending');
+    const others = state.classrooms.filter((c) => c.status !== 'pending');
+
+    return `
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">Classrooms</h1>
+          <p class="page-subtitle">Approve or reject new classroom requests. Only SURYA V M (BAM057) has access.</p>
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm" id="super-refresh-btn">Refresh</button>
+      </div>
+
+      <section class="card mb-14">
+        <h2 class="section-title">Pending approval (${pending.length})</h2>
+        ${pending.length === 0 ? '<p class="field-hint">No pending classroom requests right now.</p>' : pending.map((c) => `
+          <div class="list-row">
+            <div class="list-row-main">
+              <div class="list-row-name">${esc(c.name)} ${c.section ? `<span class="badge badge-neutral">${esc(c.section)}</span>` : ''} <span class="badge badge-warning">Pending</span></div>
+              <div class="list-row-sub">Requested by <strong>${esc(c.requestedByName)}</strong> (<span class="reg-no-text">${esc(c.requestedByRegNo)}</span>)</div>
+            </div>
+            <div class="action-row-sm">
+              <button type="button" class="btn btn-primary btn-sm" data-cls-decision="approved" data-cls-id="${esc(c.id)}">Approve</button>
+              <button type="button" class="btn btn-danger-ghost btn-sm" data-cls-decision="rejected" data-cls-id="${esc(c.id)}">Reject</button>
+            </div>
+          </div>
+        `).join('')}
+      </section>
+
+      <section class="card">
+        <h2 class="section-title">All classrooms (${others.length})</h2>
+        ${others.length === 0 ? '<p class="field-hint">No classrooms yet.</p>' : others.map((c) => `
+          <div class="list-row">
+            <div class="list-row-main">
+              <div class="list-row-name">
+                ${esc(c.name)}
+                ${c.section ? `<span class="badge badge-neutral">${esc(c.section)}</span>` : ''}
+                <span class="badge ${c.status === 'approved' ? 'badge-success' : 'badge-danger'}">${esc(c.status)}</span>
+              </div>
+              <div class="list-row-sub">
+                Admin: ${esc(c.requestedByName)} (<span class="reg-no-text">${esc(c.requestedByRegNo)}</span>) · ${c.studentCount} students · ${c.pollCount} polls
+              </div>
+            </div>
+            ${c.id !== 'cls_aiml_2025_2029' ? `
+              <div class="action-row-sm">
+                <button type="button" class="btn btn-secondary btn-sm" data-cls-decision="${c.status === 'approved' ? 'rejected' : 'approved'}" data-cls-id="${esc(c.id)}">
+                  ${c.status === 'approved' ? 'Deactivate' : 'Approve'}
+                </button>
+              </div>
+            ` : '<span class="badge badge-primary">Primary</span>'}
+          </div>
+        `).join('')}
+      </section>
+    `;
+  }
+
+  function bindSuperClassroomsHandlers() {
+    const refresh = document.getElementById('super-refresh-btn');
+    if (refresh) {
+      refresh.addEventListener('click', async () => {
+        try {
+          const data = await api('GET', '/api/super/classrooms');
+          state.classrooms = data.classrooms || [];
+          render();
+          toast('Classrooms refreshed.');
+        } catch (err) {
+          toast(err.message, 'error');
+        }
+      });
+    }
+
+    appEl.querySelectorAll('[data-cls-decision]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const id = btn.dataset.clsId;
+        const decision = btn.dataset.clsDecision;
+        btn.disabled = true;
+        try {
+          const data = await api('POST', `/api/super/classrooms/${encodeURIComponent(id)}/decision`, { decision });
+          const clsData = await api('GET', '/api/super/classrooms');
+          state.classrooms = clsData.classrooms || [];
+          toast(data.message, 'success');
+          render();
+        } catch (err) {
+          toast(err.message, 'error');
+          btn.disabled = false;
+        }
+      });
+    });
+  }
+
+  // -------------------------------------------------------------------------
   // Account View
   // -------------------------------------------------------------------------
   async function performLogout() {
@@ -1345,6 +1462,7 @@
 
       <section class="card mb-14">
         <div class="kv-row"><span class="kv-label">Name</span><span class="kv-val">${esc(state.user.name)}</span></div>
+        <div class="kv-row"><span class="kv-label">Classroom</span><span class="kv-val">${esc(state.user.classroomName || 'AIML 2025-2029')}${state.user.classroomSection ? ` · ${esc(state.user.classroomSection)}` : ''}</span></div>
         <div class="kv-row"><span class="kv-label">Register Number / ID</span><span class="kv-val reg-no-text">${esc(state.user.regNo)}</span></div>
         <div class="kv-row"><span class="kv-label">Role</span><span class="kv-val"><span class="badge ${isAdmin ? 'badge-primary' : 'badge-neutral'}">${isAdmin ? 'Admin' : 'Student'}</span></span></div>
         <div class="kv-row"><span class="kv-label">Session expires</span><span class="kv-val">${esc(expiryText)}</span></div>
@@ -1441,7 +1559,49 @@
     if (!m) { modalRoot.innerHTML = ''; return; }
 
     let content = '';
-    if (m.type === 'force-change-password') {
+    if (m.type === 'create-classroom') {
+      content = `
+        <div class="modal-header">
+          <h2 class="modal-title">Create a new classroom</h2>
+          <button type="button" class="btn btn-ghost btn-sm" data-close-modal aria-label="Close">${ICONS.close}</button>
+        </div>
+        ${m.successMsg ? `
+          <div class="alert alert-success">${esc(m.successMsg)}</div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-primary" data-close-modal>Done</button>
+          </div>
+        ` : `
+          <p class="field-hint mb-12">Request a new classroom space. Once <strong>SURYA V M (BAM057)</strong> approves it, you can sign in and add your own students and polls.</p>
+          <form id="create-cls-form" novalidate>
+            <div class="field">
+              <label for="cc-name">Classroom / Department Name</label>
+              <input id="cc-name" class="input" type="text" placeholder="e.g. CSE 2025-2029" required />
+            </div>
+            <div class="field">
+              <label for="cc-section">Section (optional)</label>
+              <input id="cc-section" class="input uppercase-input" type="text" placeholder="e.g. A or B" />
+            </div>
+            <div class="field">
+              <label for="cc-admin-name">Your Full Name (Admin)</label>
+              <input id="cc-admin-name" class="input uppercase-input" type="text" placeholder="e.g. CLASS REP NAME" required />
+            </div>
+            <div class="field">
+              <label for="cc-admin-reg">Your Admin Login ID</label>
+              <input id="cc-admin-reg" class="input uppercase-input" type="text" placeholder="e.g. CSEAADMIN01" required />
+            </div>
+            <div class="field">
+              <label for="cc-pw">Choose Password</label>
+              <input id="cc-pw" class="input" type="password" placeholder="At least 6 characters" required />
+            </div>
+            ${m.error ? `<div class="alert alert-error" role="alert">${esc(m.error)}</div>` : ''}
+            <div class="modal-footer">
+              <button type="button" class="btn btn-secondary" data-close-modal>Cancel</button>
+              <button type="submit" class="btn btn-primary" id="cc-save-btn">Request classroom</button>
+            </div>
+          </form>
+        `}
+      `;
+    } else if (m.type === 'force-change-password') {
       content = `
         <div class="modal-header">
           <h2 class="modal-title">Change your password</h2>
@@ -1657,7 +1817,33 @@
   }
 
   function bindModalHandlers(m) {
-    if (m.type === 'force-change-password') {
+    if (m.type === 'create-classroom') {
+      const form = document.getElementById('create-cls-form');
+      if (form) {
+        form.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          m.error = '';
+          const payload = {
+            name: document.getElementById('cc-name').value.trim(),
+            section: document.getElementById('cc-section').value.trim().toUpperCase(),
+            adminName: document.getElementById('cc-admin-name').value.trim().toUpperCase(),
+            adminRegNo: document.getElementById('cc-admin-reg').value.trim().toUpperCase(),
+            password: document.getElementById('cc-pw').value
+          };
+          const btn = document.getElementById('cc-save-btn');
+          btn.disabled = true;
+          btn.textContent = 'Submitting…';
+          try {
+            const data = await api('POST', '/api/classrooms/request', payload);
+            m.successMsg = data.message;
+            renderModal();
+          } catch (err) {
+            m.error = err.message;
+            renderModal();
+          }
+        });
+      }
+    } else if (m.type === 'force-change-password') {
       document.getElementById('fpw-logout-btn').addEventListener('click', performLogout);
       document.getElementById('force-pw-modal-form').addEventListener('submit', async (e) => {
         e.preventDefault();

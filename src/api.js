@@ -247,13 +247,22 @@ async function sb(env, path, opts = {}) {
 // ---------------------------------------------------------------------------
 // Domain Helpers
 // ---------------------------------------------------------------------------
-function sanitizeUserSelf(u) {
+function slugCode(name, section) {
+  const raw = `${name}${section ? '-' + section : ''}`.toUpperCase().replace(/[^A-Z0-9]+/g, '-').replace(/^-|-$/g, '');
+  return raw.slice(0, 32) || `CLS-${Date.now().toString(36).toUpperCase()}`;
+}
+
+function sanitizeUserSelf(u, classroom = null) {
   return {
     id: u.id,
+    classroomId: u.classroom_id,
+    classroomName: classroom ? classroom.name : 'AIML 2025-2029',
+    classroomSection: classroom ? (classroom.section || '') : 'BAM',
     regNo: u.reg_no,
     aliases: u.aliases || [],
     name: u.name,
     role: u.role,
+    isSuperAdmin: Boolean(u.is_super_admin),
     inRoster: u.in_roster !== false,
     mustChangePassword: Boolean(u.must_change_password || !u.password_hash),
     hasCustomPassword: Boolean(u.password_hash && !u.must_change_password),
@@ -264,16 +273,24 @@ function sanitizeUserSelf(u) {
 function sanitizeUserAdmin(u) {
   return {
     id: u.id,
+    classroomId: u.classroom_id,
     regNo: u.reg_no,
     aliases: u.aliases || [],
     name: u.name,
     role: u.role,
+    isSuperAdmin: Boolean(u.is_super_admin),
     inRoster: u.in_roster !== false,
     active: Boolean(u.active),
     mustChangePassword: Boolean(u.must_change_password || !u.password_hash),
     hasCustomPassword: Boolean(u.password_hash && !u.must_change_password),
     createdAt: u.created_at
   };
+}
+
+async function getClassroomById(env, classroomId) {
+  if (!classroomId) return null;
+  const rows = await sb(env, `classrooms?id=eq.${encodeURIComponent(classroomId)}&limit=1`);
+  return Array.isArray(rows) && rows.length > 0 ? rows[0] : null;
 }
 
 function isPollEffectivelyClosed(poll) {
@@ -337,11 +354,12 @@ async function revokeUserSessions(env, userId, exceptHash = null) {
 }
 
 async function loadAllPollsForUser(env, user) {
+  const cls = encodeURIComponent(user.classroom_id);
   const [polls, options, responses, roster] = await Promise.all([
-    sb(env, 'polls?select=*&order=created_at.desc'),
+    sb(env, `polls?select=*&classroom_id=eq.${cls}&order=created_at.desc`),
     sb(env, 'poll_options?select=*&order=sort_order.asc'),
     sb(env, 'poll_responses?select=*'),
-    sb(env, 'class_users?select=id,reg_no,name&active=eq.true&in_roster=eq.true')
+    sb(env, `class_users?select=id,reg_no,name&classroom_id=eq.${cls}&active=eq.true&in_roster=eq.true`)
   ]);
 
   const rosterIds = new Set((roster || []).map((s) => s.id));
@@ -432,12 +450,13 @@ async function buildSinglePollForUser(env, pollId, user) {
   return all.find((p) => p.id === pollId) || null;
 }
 
-async function buildPollParticipants(env, pollId, includeChoices) {
+async function buildPollParticipants(env, pollId, classroomId, includeChoices) {
+  const cls = encodeURIComponent(classroomId);
   const [polls, options, responses, students] = await Promise.all([
-    sb(env, `polls?id=eq.${encodeURIComponent(pollId)}&limit=1`),
+    sb(env, `polls?id=eq.${encodeURIComponent(pollId)}&classroom_id=eq.${cls}&limit=1`),
     sb(env, `poll_options?poll_id=eq.${encodeURIComponent(pollId)}&order=sort_order.asc`),
     sb(env, `poll_responses?poll_id=eq.${encodeURIComponent(pollId)}`),
-    sb(env, 'class_users?select=id,reg_no,name&active=eq.true&in_roster=eq.true&order=reg_no.asc')
+    sb(env, `class_users?select=id,reg_no,name&classroom_id=eq.${cls}&active=eq.true&in_roster=eq.true&order=reg_no.asc`)
   ]);
 
   if (!Array.isArray(polls) || polls.length === 0) return null;
@@ -591,6 +610,68 @@ export async function onRequest(context) {
       });
     }
 
+    // Public endpoint: request a new classroom (pending SURYA V M / BAM057 approval)
+    if (method === 'POST' && pathname === '/api/classrooms/request') {
+      const body = await readJson(request);
+      const name = typeof body.name === 'string' ? body.name.trim() : '';
+      const section = typeof body.section === 'string' ? body.section.trim() : '';
+      const adminName = typeof body.adminName === 'string' ? body.adminName.trim().toUpperCase() : '';
+      const adminRegNo = normalizeRegNo(body.adminRegNo || '');
+      const password = typeof body.password === 'string' ? body.password : '';
+
+      if (name.length < 3 || name.length > 80) return json({ error: 'Classroom name must be 3–80 characters.' }, 400);
+      if (section.length > 24) return json({ error: 'Section must be 24 characters or fewer.' }, 400);
+      if (adminName.length < 2 || adminName.length > 80) return json({ error: 'Your name must be 2–80 characters.' }, 400);
+      if (adminRegNo.length < 3 || adminRegNo.length > 40) return json({ error: 'Admin Login ID must be 3–40 characters.' }, 400);
+      if (password.length < 6 || password.length > 128) return json({ error: 'Password must be at least 6 characters.' }, 400);
+      if (await findUserByLoginId(env, adminRegNo)) {
+        return json({ error: `Login ID "${adminRegNo}" is already registered. Please choose another ID.` }, 409);
+      }
+
+      const classroomId = genId('cls');
+      let code = slugCode(name, section);
+      const existingCode = await sb(env, `classrooms?code=eq.${encodeURIComponent(code)}&limit=1`);
+      if (Array.isArray(existingCode) && existingCode.length > 0) {
+        code = `${code.slice(0, 26)}-${classroomId.slice(-4).toUpperCase()}`;
+      }
+
+      const passwordHash = await hashPassword(password);
+      await sb(env, 'classrooms', {
+        method: 'POST',
+        body: {
+          id: classroomId,
+          name,
+          section,
+          code,
+          status: 'pending',
+          requested_by_name: adminName,
+          requested_by_reg_no: adminRegNo
+        }
+      });
+
+      await sb(env, 'class_users', {
+        method: 'POST',
+        body: {
+          id: genId('usr'),
+          classroom_id: classroomId,
+          reg_no: adminRegNo,
+          aliases: [],
+          name: adminName,
+          role: 'admin',
+          is_super_admin: false,
+          in_roster: false,
+          active: false, // Activated automatically once SURYA V M approves!
+          password_hash: passwordHash,
+          must_change_password: false
+        }
+      });
+
+      return json({
+        ok: true,
+        message: `Classroom "${name}" requested! Once SURYA V M (BAM057) approves it, you can sign in with "${adminRegNo}".`
+      }, 201);
+    }
+
     // Login
     if (method === 'POST' && pathname === '/api/auth/login') {
       const body = await readJson(request);
@@ -600,8 +681,19 @@ export async function onRequest(context) {
       if (!password) return json({ error: 'Please enter your password.' }, 400);
 
       const user = await findUserByLoginId(env, regNo);
-      if (!user || !user.active) {
+      if (!user) {
         return json({ error: 'Register Number or password is incorrect.' }, 401);
+      }
+
+      const classroom = await getClassroomById(env, user.classroom_id);
+      if (classroom && classroom.status === 'pending') {
+        return json({ error: `Classroom "${classroom.name}" is waiting for approval from SURYA V M (BAM057).` }, 403);
+      }
+      if (classroom && classroom.status === 'rejected') {
+        return json({ error: `Classroom request "${classroom.name}" was not approved.` }, 403);
+      }
+      if (!user.active) {
+        return json({ error: 'This account is inactive. Please contact your classroom admin.' }, 403);
       }
 
       let ok = false;
@@ -628,7 +720,7 @@ export async function onRequest(context) {
       }
 
       const cookie = await createSessionCookie(env, request, user.id);
-      const safe = sanitizeUserSelf(user);
+      const safe = sanitizeUserSelf(user, classroom);
       safe.mustChangePassword = needsInitialChange;
       return json({ user: safe }, 200, { 'Set-Cookie': cookie });
     }
@@ -652,9 +744,11 @@ export async function onRequest(context) {
     const { user, tokenHash } = auth;
     const mustChange = Boolean(user.must_change_password || !user.password_hash);
 
+    const userClassroom = await getClassroomById(env, user.classroom_id);
+
     if (method === 'GET' && pathname === '/api/auth/me') {
       return json({
-        user: sanitizeUserSelf(user),
+        user: sanitizeUserSelf(user, userClassroom),
         sessionExpiresAt: auth.session.expires_at
       });
     }
@@ -725,11 +819,11 @@ export async function onRequest(context) {
       return json({ polls });
     }
 
-    // Separate Polled & Unpolled lists (visible to ALL logged-in users!)
+    // Separate Polled & Unpolled lists (visible to ALL logged-in users in this classroom!)
     const partMatch = pathname.match(/^\/api\/polls\/([^/]+)\/participants$/);
     if (partMatch && method === 'GET') {
       const pollId = decodeURIComponent(partMatch[1]);
-      const data = await buildPollParticipants(env, pollId, user.role === 'admin');
+      const data = await buildPollParticipants(env, pollId, user.classroom_id, user.role === 'admin');
       if (!data) return json({ error: 'Poll not found.' }, 404);
       return json(data);
     }
@@ -769,12 +863,97 @@ export async function onRequest(context) {
     }
 
     // -----------------------------------------------------------------------
-    // Admin-only routes
+    // Super Admin routes (SURYA V M / BAM057 ONLY — approves new classrooms)
+    // -----------------------------------------------------------------------
+    if (pathname.startsWith('/api/super/')) {
+      if (!user.is_super_admin) {
+        return json({ error: 'Only SURYA V M (BAM057) can approve or manage classrooms.' }, 403);
+      }
+
+      if (method === 'GET' && pathname === '/api/super/classrooms') {
+        const [classrooms, allUsers, allPolls] = await Promise.all([
+          sb(env, 'classrooms?select=*&order=created_at.desc'),
+          sb(env, 'class_users?select=id,classroom_id,in_roster,active'),
+          sb(env, 'polls?select=id,classroom_id')
+        ]);
+        const stuCounts = {};
+        const pollCounts = {};
+        for (const u of allUsers || []) {
+          if (u.in_roster && u.active) stuCounts[u.classroom_id] = (stuCounts[u.classroom_id] || 0) + 1;
+        }
+        for (const p of allPolls || []) {
+          pollCounts[p.classroom_id] = (pollCounts[p.classroom_id] || 0) + 1;
+        }
+        const statusOrder = { pending: 0, approved: 1, rejected: 2 };
+        const list = (classrooms || []).map((c) => ({
+          id: c.id,
+          name: c.name,
+          section: c.section || '',
+          code: c.code,
+          status: c.status,
+          requestedByName: c.requested_by_name,
+          requestedByRegNo: c.requested_by_reg_no,
+          studentCount: stuCounts[c.id] || 0,
+          pollCount: pollCounts[c.id] || 0,
+          createdAt: c.created_at,
+          approvedAt: c.approved_at
+        })).sort((a, b) => (statusOrder[a.status] ?? 9) - (statusOrder[b.status] ?? 9));
+
+        return json({ classrooms: list });
+      }
+
+      const decMatch = pathname.match(/^\/api\/super\/classrooms\/([^/]+)\/decision$/);
+      if (decMatch && method === 'POST') {
+        const classroomId = decodeURIComponent(decMatch[1]);
+        const body = await readJson(request);
+        const decision = body.decision === 'approved' ? 'approved' : body.decision === 'rejected' ? 'rejected' : null;
+        if (!decision) return json({ error: 'Decision must be "approved" or "rejected".' }, 400);
+        if (classroomId === 'cls_aiml_2025_2029' && decision === 'rejected') {
+          return json({ error: 'Cannot reject the primary AIML 2025-2029 classroom.' }, 409);
+        }
+
+        const cls = await getClassroomById(env, classroomId);
+        if (!cls) return json({ error: 'Classroom not found.' }, 404);
+
+        await sb(env, `classrooms?id=eq.${encodeURIComponent(classroomId)}`, {
+          method: 'PATCH',
+          body: {
+            status: decision,
+            approved_by: user.reg_no,
+            approved_at: new Date().toISOString(),
+            updated_at: new Date().toISOString()
+          }
+        });
+
+        // Activate or deactivate the requesting classroom admin account
+        if (cls.requested_by_reg_no) {
+          await sb(env, `class_users?classroom_id=eq.${encodeURIComponent(classroomId)}&reg_no=eq.${encodeURIComponent(cls.requested_by_reg_no)}`, {
+            method: 'PATCH',
+            body: { active: decision === 'approved', updated_at: new Date().toISOString() }
+          });
+        }
+
+        return json({
+          ok: true,
+          status: decision,
+          message: decision === 'approved'
+            ? `Classroom "${cls.name}" approved! Its admin can now sign in.`
+            : `Classroom "${cls.name}" rejected.`
+        });
+      }
+
+      return json({ error: 'Super admin endpoint not found.' }, 404);
+    }
+
+    // -----------------------------------------------------------------------
+    // Admin-only routes (strictly scoped to user.classroom_id)
     // -----------------------------------------------------------------------
     if (pathname.startsWith('/api/admin/')) {
       if (user.role !== 'admin') {
-        return json({ error: 'Only admins (BAM057 or ELANKEERTHANA) can perform this action.' }, 403);
+        return json({ error: 'Only classroom admins can perform this action.' }, 403);
       }
+      const clsId = user.classroom_id;
+      const clsEnc = encodeURIComponent(clsId);
 
       if (method === 'POST' && pathname === '/api/admin/polls') {
         const body = await readJson(request);
@@ -786,6 +965,7 @@ export async function onRequest(context) {
           method: 'POST',
           body: {
             id: pollId,
+            classroom_id: clsId,
             title: val.value.title,
             description: val.value.description,
             allow_multiple: val.value.allow_multiple,
@@ -807,7 +987,7 @@ export async function onRequest(context) {
       const adminPollMatch = pathname.match(/^\/api\/admin\/polls\/([^/]+)$/);
       if (adminPollMatch && method === 'PUT') {
         const pollId = decodeURIComponent(adminPollMatch[1]);
-        const existingPolls = await sb(env, `polls?id=eq.${encodeURIComponent(pollId)}&limit=1`);
+        const existingPolls = await sb(env, `polls?id=eq.${encodeURIComponent(pollId)}&classroom_id=eq.${clsEnc}&limit=1`);
         if (!Array.isArray(existingPolls) || existingPolls.length === 0) return json({ error: 'Poll not found.' }, 404);
         const existingOpts = await sb(env, `poll_options?poll_id=eq.${encodeURIComponent(pollId)}`);
         const existingOptIds = new Set((existingOpts || []).map((o) => o.id));
@@ -863,14 +1043,14 @@ export async function onRequest(context) {
 
       if (adminPollMatch && method === 'DELETE') {
         const pollId = decodeURIComponent(adminPollMatch[1]);
-        await sb(env, `polls?id=eq.${encodeURIComponent(pollId)}`, { method: 'DELETE' });
+        await sb(env, `polls?id=eq.${encodeURIComponent(pollId)}&classroom_id=eq.${clsEnc}`, { method: 'DELETE' });
         return json({ ok: true });
       }
 
       const statusMatch = pathname.match(/^\/api\/admin\/polls\/([^/]+)\/status$/);
       if (statusMatch && method === 'POST') {
         const pollId = decodeURIComponent(statusMatch[1]);
-        const existingPolls = await sb(env, `polls?id=eq.${encodeURIComponent(pollId)}&limit=1`);
+        const existingPolls = await sb(env, `polls?id=eq.${encodeURIComponent(pollId)}&classroom_id=eq.${clsEnc}&limit=1`);
         if (!Array.isArray(existingPolls) || existingPolls.length === 0) return json({ error: 'Poll not found.' }, 404);
         const existing = existingPolls[0];
         const body = await readJson(request);
@@ -880,7 +1060,7 @@ export async function onRequest(context) {
         if (body.status === 'open' && existing.deadline && Date.parse(existing.deadline) <= Date.now()) {
           patch.deadline = null;
         }
-        await sb(env, `polls?id=eq.${encodeURIComponent(pollId)}`, { method: 'PATCH', body: patch });
+        await sb(env, `polls?id=eq.${encodeURIComponent(pollId)}&classroom_id=eq.${clsEnc}`, { method: 'PATCH', body: patch });
         const poll = await buildSinglePollForUser(env, pollId, user);
         return json({ poll });
       }
@@ -888,7 +1068,7 @@ export async function onRequest(context) {
       const exportMatch = pathname.match(/^\/api\/admin\/polls\/([^/]+)\/export$/);
       if (exportMatch && method === 'GET') {
         const pollId = decodeURIComponent(exportMatch[1]);
-        const data = await buildPollParticipants(env, pollId, true);
+        const data = await buildPollParticipants(env, pollId, clsId, true);
         if (!data) return json({ error: 'Poll not found.' }, 404);
         const lines = [['Register Number', 'Name', 'Status', 'Selection', 'Updated At'].map(csvCell).join(',')];
         for (const r of data.polled) {
@@ -908,9 +1088,9 @@ export async function onRequest(context) {
         });
       }
 
-      // List accounts
+      // List accounts (scoped to this classroom)
       if (method === 'GET' && pathname === '/api/admin/students') {
-        const rows = await sb(env, 'class_users?select=*&order=in_roster.asc,reg_no.asc');
+        const rows = await sb(env, `class_users?select=*&classroom_id=eq.${clsEnc}&order=in_roster.asc,reg_no.asc`);
         return json({ students: (rows || []).map(sanitizeUserAdmin) });
       }
 
@@ -940,10 +1120,12 @@ export async function onRequest(context) {
           headers: { Prefer: 'return=representation' },
           body: {
             id: genId('usr'),
+            classroom_id: clsId,
             reg_no: regNo,
             aliases: [],
             name,
             role,
+            is_super_admin: false,
             in_roster: inRoster,
             active: true,
             password_hash: passwordHash,
@@ -995,10 +1177,12 @@ export async function onRequest(context) {
           existingSet.add(regNo);
           toInsert.push({
             id: genId('usr'),
+            classroom_id: clsId,
             reg_no: regNo,
             aliases: [],
             name: name.slice(0, 100),
             role: 'student',
+            is_super_admin: false,
             in_roster: true,
             active: true,
             password_hash: null,
@@ -1012,11 +1196,11 @@ export async function onRequest(context) {
         return json({ added: toInsert.length, skipped, errors });
       }
 
-      // Update account
+      // Update account (scoped to this classroom)
       const studentMatch = pathname.match(/^\/api\/admin\/students\/([^/]+)$/);
       if (studentMatch && method === 'PUT') {
         const id = decodeURIComponent(studentMatch[1]);
-        const rows = await sb(env, `class_users?id=eq.${encodeURIComponent(id)}&limit=1`);
+        const rows = await sb(env, `class_users?id=eq.${encodeURIComponent(id)}&classroom_id=eq.${clsEnc}&limit=1`);
         if (!Array.isArray(rows) || rows.length === 0) return json({ error: 'Account not found.' }, 404);
         const target = rows[0];
 
@@ -1032,7 +1216,7 @@ export async function onRequest(context) {
         if (Array.isArray(conflict) && conflict.length > 0) return json({ error: `"${regNo}" is already taken.` }, 409);
 
         if (target.role === 'admin' && target.active && !(role === 'admin' && active)) {
-          const otherAdmins = await sb(env, `class_users?role=eq.admin&active=eq.true&id=neq.${encodeURIComponent(id)}&select=id`);
+          const otherAdmins = await sb(env, `class_users?role=eq.admin&active=eq.true&classroom_id=eq.${clsEnc}&id=neq.${encodeURIComponent(id)}&select=id`);
           if (!Array.isArray(otherAdmins) || otherAdmins.length === 0) {
             return json({ error: 'Cannot remove admin access from the last active admin.' }, 409);
           }
@@ -1058,11 +1242,11 @@ export async function onRequest(context) {
         return json({ student: sanitizeUserAdmin(updated[0]) });
       }
 
-      // One-click promote / demote Admin role
+      // One-click promote / demote Admin role (scoped to this classroom)
       const roleMatch = pathname.match(/^\/api\/admin\/students\/([^/]+)\/role$/);
       if (roleMatch && method === 'POST') {
         const id = decodeURIComponent(roleMatch[1]);
-        const rows = await sb(env, `class_users?id=eq.${encodeURIComponent(id)}&limit=1`);
+        const rows = await sb(env, `class_users?id=eq.${encodeURIComponent(id)}&classroom_id=eq.${clsEnc}&limit=1`);
         if (!Array.isArray(rows) || rows.length === 0) return json({ error: 'Account not found.' }, 404);
         const target = rows[0];
         const body = await readJson(request);
@@ -1070,7 +1254,7 @@ export async function onRequest(context) {
 
         if (target.role === 'admin' && nextRole === 'student') {
           if (id === user.id) return json({ error: 'You cannot remove your own admin role while signed in.' }, 409);
-          const otherAdmins = await sb(env, `class_users?role=eq.admin&active=eq.true&id=neq.${encodeURIComponent(id)}&select=id`);
+          const otherAdmins = await sb(env, `class_users?role=eq.admin&active=eq.true&classroom_id=eq.${clsEnc}&id=neq.${encodeURIComponent(id)}&select=id`);
           if (!Array.isArray(otherAdmins) || otherAdmins.length === 0) {
             return json({ error: 'Cannot remove admin access from the last active admin.' }, 409);
           }
@@ -1099,7 +1283,7 @@ export async function onRequest(context) {
       const resetMatch = pathname.match(/^\/api\/admin\/students\/([^/]+)\/reset-password$/);
       if (resetMatch && method === 'POST') {
         const id = decodeURIComponent(resetMatch[1]);
-        const rows = await sb(env, `class_users?id=eq.${encodeURIComponent(id)}&limit=1`);
+        const rows = await sb(env, `class_users?id=eq.${encodeURIComponent(id)}&classroom_id=eq.${clsEnc}&limit=1`);
         if (!Array.isArray(rows) || rows.length === 0) return json({ error: 'Account not found.' }, 404);
         const target = rows[0];
         await sb(env, `class_users?id=eq.${encodeURIComponent(id)}`, {
@@ -1114,14 +1298,14 @@ export async function onRequest(context) {
         });
       }
 
-      // Delete account
+      // Delete account (scoped to this classroom)
       if (studentMatch && method === 'DELETE') {
         const id = decodeURIComponent(studentMatch[1]);
         if (id === user.id) return json({ error: 'You cannot delete your own account while signed in.' }, 409);
-        const rows = await sb(env, `class_users?id=eq.${encodeURIComponent(id)}&limit=1`);
+        const rows = await sb(env, `class_users?id=eq.${encodeURIComponent(id)}&classroom_id=eq.${clsEnc}&limit=1`);
         if (!Array.isArray(rows) || rows.length === 0) return json({ error: 'Account not found.' }, 404);
         if (rows[0].role === 'admin' && rows[0].active) {
-          const otherAdmins = await sb(env, `class_users?role=eq.admin&active=eq.true&id=neq.${encodeURIComponent(id)}&select=id`);
+          const otherAdmins = await sb(env, `class_users?role=eq.admin&active=eq.true&classroom_id=eq.${clsEnc}&id=neq.${encodeURIComponent(id)}&select=id`);
           if (!Array.isArray(otherAdmins) || otherAdmins.length === 0) {
             return json({ error: 'Cannot delete the last active admin account.' }, 409);
           }

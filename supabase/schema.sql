@@ -1,16 +1,17 @@
 -- ============================================================================
--- ClassPoll (2025 BAM) — Clean Reset + Supabase Schema & Roster Seed
--- Paste this entire script into: Supabase Dashboard -> SQL Editor -> New query -> Run
+-- ClassPoll — Multi-Classroom MVP (Supabase PostgreSQL Schema & Seed)
+-- Paste into: Supabase Dashboard -> SQL Editor -> New query -> Run
 --
 -- What this does:
---   1. Creates all tables (if not already present) with strict RLS enabled.
---   2. Resets everything to ZERO (deletes all old polls, options, responses, sessions).
---   3. Loads the exact 62 named students (927625BAM001 – 927625BAM401)
---      plus separate admin ELANKEERTHANA (total: 63 accounts, 62 in poll total).
---   4. Login rules handled securely by the backend:
---        - Students: Register Number for BOTH ID and password (no password change needed).
---        - Admins (BAM057 / 927625BAM057 and ELANKEERTHANA): password is AIML@2029.
---        - Any student promoted to Admin by an admin also gets the admin password.
+--   1. Creates classrooms, class_users, polls, poll_options, poll_responses, sessions
+--      with strict Row Level Security (service_role only).
+--   2. Resets tables to clean slate (0 polls, 0 responses, 0 sessions).
+--   3. Creates default approved classroom: "AIML 2025-2029".
+--   4. Loads all 62 named students (927625BAM001 – 927625BAM401) + ELANKEERTHANA admin
+--      inside "AIML 2025-2029".
+--   5. Sets SURYA V M (927625BAM057 / BAM057) as Super Admin (is_super_admin = true)
+--      who approves or rejects new classroom requests.
+--   6. Every new login shows the mandatory "Change your password" popup (30-day session).
 -- ============================================================================
 
 create extension if not exists pgcrypto;
@@ -19,12 +20,30 @@ create extension if not exists pgcrypto;
 -- 1. Tables
 -- ----------------------------------------------------------------------------
 
+create table if not exists public.classrooms (
+  id text primary key,
+  name text not null,
+  section text not null default '',
+  code text not null unique,
+  status text not null default 'pending' check (status in ('pending', 'approved', 'rejected')),
+  requested_by_name text not null default '',
+  requested_by_reg_no text not null default '',
+  approved_by text,
+  approved_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists idx_classrooms_status on public.classrooms (status);
+
 create table if not exists public.class_users (
   id text primary key,
+  classroom_id text not null references public.classrooms(id) on delete cascade,
   reg_no text not null unique,
   aliases text[] not null default '{}',
   name text not null,
   role text not null default 'student' check (role in ('student', 'admin')),
+  is_super_admin boolean not null default false,
   in_roster boolean not null default true,
   active boolean not null default true,
   password_hash text,
@@ -33,11 +52,13 @@ create table if not exists public.class_users (
   updated_at timestamptz not null default now()
 );
 
+create index if not exists idx_class_users_classroom_id on public.class_users (classroom_id);
 create index if not exists idx_class_users_reg_no on public.class_users (reg_no);
 create index if not exists idx_class_users_aliases on public.class_users using gin (aliases);
 
 create table if not exists public.polls (
   id text primary key,
+  classroom_id text not null references public.classrooms(id) on delete cascade,
   title text not null,
   description text not null default '',
   allow_multiple boolean not null default false,
@@ -47,6 +68,8 @@ create table if not exists public.polls (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+create index if not exists idx_polls_classroom_id on public.polls (classroom_id);
 
 create table if not exists public.poll_options (
   id text primary key,
@@ -85,12 +108,14 @@ create index if not exists idx_sessions_expires_at on public.sessions (expires_a
 -- 2. Row Level Security (strictly locked down; service_role only)
 -- ----------------------------------------------------------------------------
 
+alter table public.classrooms enable row level security;
 alter table public.class_users enable row level security;
 alter table public.polls enable row level security;
 alter table public.poll_options enable row level security;
 alter table public.poll_responses enable row level security;
 alter table public.sessions enable row level security;
 
+revoke all on table public.classrooms from anon, authenticated;
 revoke all on table public.class_users from anon, authenticated;
 revoke all on table public.polls from anon, authenticated;
 revoke all on table public.poll_options from anon, authenticated;
@@ -98,7 +123,7 @@ revoke all on table public.poll_responses from anon, authenticated;
 revoke all on table public.sessions from anon, authenticated;
 
 -- ----------------------------------------------------------------------------
--- 3. Atomic Response Submission RPC (prevents overbooking limited slots)
+-- 3. Atomic Response Submission RPC (classroom-scoped & row-locked)
 -- ----------------------------------------------------------------------------
 
 create or replace function public.submit_poll_response(
@@ -113,6 +138,7 @@ set search_path = public
 as $$
 declare
   v_poll record;
+  v_user record;
   v_unique_ids text[];
   v_opt record;
   v_existing record;
@@ -121,13 +147,14 @@ declare
   v_opt_id text;
   v_was_update boolean := false;
 begin
-  select * into v_poll
-  from public.polls
-  where id = p_poll_id
-  for update;
-
+  select * into v_poll from public.polls where id = p_poll_id for update;
   if not found then
     return jsonb_build_object('ok', false, 'status', 404, 'error', 'Poll not found.');
+  end if;
+
+  select * into v_user from public.class_users where id = p_user_id and active = true;
+  if not found or v_user.classroom_id <> v_poll.classroom_id then
+    return jsonb_build_object('ok', false, 'status', 403, 'error', 'You do not belong to this classroom.');
   end if;
 
   if v_poll.status <> 'open' then
@@ -151,19 +178,13 @@ begin
   end if;
 
   for v_opt_id in select unnest(v_unique_ids) loop
-    select * into v_opt
-    from public.poll_options
-    where id = v_opt_id and poll_id = p_poll_id;
-
+    select * into v_opt from public.poll_options where id = v_opt_id and poll_id = p_poll_id;
     if not found then
       return jsonb_build_object('ok', false, 'status', 400, 'error', 'One of the selected options is no longer available.');
     end if;
   end loop;
 
-  select * into v_existing
-  from public.poll_responses
-  where poll_id = p_poll_id and user_id = p_user_id;
-
+  select * into v_existing from public.poll_responses where poll_id = p_poll_id and user_id = p_user_id;
   if found then
     v_was_update := true;
     v_prev_ids := coalesce(v_existing.option_ids, '{}');
@@ -171,16 +192,14 @@ begin
 
   for v_opt_id in select unnest(v_unique_ids) loop
     if not (v_opt_id = any(v_prev_ids)) then
-      select * into v_opt
-      from public.poll_options
-      where id = v_opt_id and poll_id = p_poll_id;
-
+      select * into v_opt from public.poll_options where id = v_opt_id and poll_id = p_poll_id;
       if v_opt.option_limit is not null and v_opt.option_limit > 0 then
         select count(*) into v_count
         from public.poll_responses r
         join public.class_users u on u.id = r.user_id
         where r.poll_id = p_poll_id
           and r.user_id <> p_user_id
+          and u.classroom_id = v_poll.classroom_id
           and u.active = true
           and u.in_roster = true
           and v_opt_id = any(r.option_ids);
@@ -214,87 +233,99 @@ revoke all on function public.submit_poll_response(text, text, text[]) from publ
 grant execute on function public.submit_poll_response(text, text, text[]) to service_role;
 
 -- ----------------------------------------------------------------------------
--- 4. CLEAN RESET — Make everything zero (no polls, no responses, no sessions)
+-- 4. CLEAN RESET — Ensure clean slate with default classroom "AIML 2025-2029"
 -- ----------------------------------------------------------------------------
 
-truncate table public.poll_responses, public.poll_options, public.polls, public.sessions, public.class_users restart identity cascade;
+truncate table public.poll_responses, public.poll_options, public.polls, public.sessions, public.class_users, public.classrooms restart identity cascade;
+
+insert into public.classrooms (id, name, section, code, status, requested_by_name, requested_by_reg_no, approved_by, approved_at)
+values (
+  'cls_aiml_2025_2029',
+  'AIML 2025-2029',
+  'BAM',
+  'AIML-2025-2029',
+  'approved',
+  'SURYA V M',
+  '927625BAM057',
+  'SYSTEM',
+  now()
+);
 
 -- ----------------------------------------------------------------------------
--- 5. Seed Exact 2025 BAM Class Roster (62 named students) + ELANKEERTHANA admin
---    Includes 927625BAM023 (NARESH R), 927625BAM047 (SHRIMUKESH),
---    927625BAM054 (SUGANANTH MOHANKUMAR), and 927625BAM401 (SHAHUL HAMEED).
+-- 5. Seed Exact 62 Named Students + ELANKEERTHANA inside "AIML 2025-2029"
+--    SURYA V M (927625BAM057 / BAM057) has is_super_admin = true.
 -- ----------------------------------------------------------------------------
 
-insert into public.class_users (id, reg_no, aliases, name, role, in_roster, active, password_hash, must_change_password)
+insert into public.class_users (id, classroom_id, reg_no, aliases, name, role, is_super_admin, in_roster, active, password_hash, must_change_password)
 values
-  ('usr_927625bam001', '927625BAM001', '{}', 'ABINIVESH D', 'student', true, true, null, true),
-  ('usr_927625bam002', '927625BAM002', '{}', 'ABISHEK M', 'student', true, true, null, true),
-  ('usr_927625bam003', '927625BAM003', '{}', 'AJEYHARSAN P', 'student', true, true, null, true),
-  ('usr_927625bam004', '927625BAM004', '{}', 'AKSHAYA LAKSHMI C', 'student', true, true, null, true),
-  ('usr_927625bam005', '927625BAM005', '{}', 'ANBARASU S', 'student', true, true, null, true),
-  ('usr_927625bam006', '927625BAM006', '{}', 'ASWANTH M S', 'student', true, true, null, true),
-  ('usr_927625bam007', '927625BAM007', '{}', 'BALAJI K', 'student', true, true, null, true),
-  ('usr_927625bam008', '927625BAM008', '{}', 'GOHUL SHIVA K A', 'student', true, true, null, true),
-  ('usr_927625bam009', '927625BAM009', '{}', 'GOPIKA M', 'student', true, true, null, true),
-  ('usr_927625bam010', '927625BAM010', '{}', 'GURUNANDHAN G', 'student', true, true, null, true),
-  ('usr_927625bam011', '927625BAM011', '{}', 'HANISHKUMAR S', 'student', true, true, null, true),
-  ('usr_927625bam012', '927625BAM012', '{}', 'HARSHA V', 'student', true, true, null, true),
-  ('usr_927625bam013', '927625BAM013', '{}', 'HARSHAN T V', 'student', true, true, null, true),
-  ('usr_927625bam014', '927625BAM014', '{}', 'JEYAPRANITHA P', 'student', true, true, null, true),
-  ('usr_927625bam015', '927625BAM015', '{}', 'KARTHIKAYAN S', 'student', true, true, null, true),
-  ('usr_927625bam016', '927625BAM016', '{}', 'KAVI SHREE P', 'student', true, true, null, true),
-  ('usr_927625bam017', '927625BAM017', '{}', 'KRISHNA KUMAR P V', 'student', true, true, null, true),
-  ('usr_927625bam018', '927625BAM018', '{}', 'LAKSHITHA M R', 'student', true, true, null, true),
-  ('usr_927625bam019', '927625BAM019', '{}', 'LOHITH M', 'student', true, true, null, true),
-  ('usr_927625bam020', '927625BAM020', '{}', 'MITHRA V', 'student', true, true, null, true),
-  ('usr_927625bam022', '927625BAM022', '{}', 'MUTHUKUMARAN C', 'student', true, true, null, true),
-  ('usr_927625bam023', '927625BAM023', '{}', 'NARESH R', 'student', true, true, null, true),
-  ('usr_927625bam024', '927625BAM024', '{}', 'NITHISHREE K', 'student', true, true, null, true),
-  ('usr_927625bam025', '927625BAM025', '{}', 'PAVITHRA S', 'student', true, true, null, true),
-  ('usr_927625bam026', '927625BAM026', '{}', 'PRADEEPA S', 'student', true, true, null, true),
-  ('usr_927625bam027', '927625BAM027', '{}', 'PRANAV S', 'student', true, true, null, true),
-  ('usr_927625bam028', '927625BAM028', '{}', 'PRAVEEN S', 'student', true, true, null, true),
-  ('usr_927625bam029', '927625BAM029', '{}', 'PRAVIN KUMAR SURESH KUMAR', 'student', true, true, null, true),
-  ('usr_927625bam030', '927625BAM030', '{}', 'RADHA V', 'student', true, true, null, true),
-  ('usr_927625bam031', '927625BAM031', '{}', 'RAGAVI S', 'student', true, true, null, true),
-  ('usr_927625bam032', '927625BAM032', '{}', 'RAMYASRI S', 'student', true, true, null, true),
-  ('usr_927625bam033', '927625BAM033', '{}', 'RAVIMANI M', 'student', true, true, null, true),
-  ('usr_927625bam034', '927625BAM034', '{}', 'RITHICK S', 'student', true, true, null, true),
-  ('usr_927625bam035', '927625BAM035', '{}', 'SABARISH S', 'student', true, true, null, true),
-  ('usr_927625bam036', '927625BAM036', '{}', 'SADHURYA G', 'student', true, true, null, true),
-  ('usr_927625bam037', '927625BAM037', '{}', 'SAHANA B', 'student', true, true, null, true),
-  ('usr_927625bam038', '927625BAM038', '{}', 'SAILESH K', 'student', true, true, null, true),
-  ('usr_927625bam039', '927625BAM039', '{}', 'SAKTHI SABAREESWARAN P', 'student', true, true, null, true),
-  ('usr_927625bam040', '927625BAM040', '{}', 'SAKTHIVEL S', 'student', true, true, null, true),
-  ('usr_927625bam041', '927625BAM041', '{}', 'SAMYUKTHA M', 'student', true, true, null, true),
-  ('usr_927625bam042', '927625BAM042', '{}', 'SANJAY B', 'student', true, true, null, true),
-  ('usr_927625bam043', '927625BAM043', '{}', 'SANJU S', 'student', true, true, null, true),
-  ('usr_927625bam044', '927625BAM044', '{}', 'SANTHOSH RAJ R R', 'student', true, true, null, true),
-  ('usr_927625bam045', '927625BAM045', '{}', 'SHANTHOSH D', 'student', true, true, null, true),
-  ('usr_927625bam046', '927625BAM046', '{}', 'SHRI HARINI A', 'student', true, true, null, true),
-  ('usr_927625bam047', '927625BAM047', '{}', 'SHRIMUKESH', 'student', true, true, null, true),
-  ('usr_927625bam048', '927625BAM048', '{}', 'SOBIYA E', 'student', true, true, null, true),
-  ('usr_927625bam049', '927625BAM049', '{}', 'SOPHIYA S', 'student', true, true, null, true),
-  ('usr_927625bam050', '927625BAM050', '{}', 'SRI NITHIT T', 'student', true, true, null, true),
-  ('usr_927625bam051', '927625BAM051', '{}', 'SRIRAM S N', 'student', true, true, null, true),
-  ('usr_927625bam052', '927625BAM052', '{}', 'SUDHARSAN N S', 'student', true, true, null, true),
-  ('usr_927625bam053', '927625BAM053', '{}', 'SUDHARSUN K', 'student', true, true, null, true),
-  ('usr_927625bam054', '927625BAM054', '{}', 'SUGANANTH MOHANKUMAR', 'student', true, true, null, true),
-  ('usr_927625bam056', '927625BAM056', '{}', 'SURYA S', 'student', true, true, null, true),
-  ('usr_927625bam057', '927625BAM057', ARRAY['BAM057'], 'SURYA V M', 'admin', true, true, null, true),
-  ('usr_927625bam058', '927625BAM058', '{}', 'THANYA G', 'student', true, true, null, true),
-  ('usr_927625bam059', '927625BAM059', '{}', 'VASAN T', 'student', true, true, null, true),
-  ('usr_927625bam060', '927625BAM060', '{}', 'VEDHA VARSHINI T', 'student', true, true, null, true),
-  ('usr_927625bam061', '927625BAM061', '{}', 'VIKRAM S', 'student', true, true, null, true),
-  ('usr_927625bam062', '927625BAM062', '{}', 'VISHALINI Y', 'student', true, true, null, true),
-  ('usr_927625bam063', '927625BAM063', '{}', 'YUVAHARSHINI E', 'student', true, true, null, true),
-  ('usr_927625bam401', '927625BAM401', '{}', 'SHAHUL HAMEED', 'student', true, true, null, true),
-  ('usr_admin_elankeerthana', 'ELANKEERTHANA', '{}', 'ELANKEERTHANA', 'admin', false, true, null, true);
+  ('usr_927625bam001', 'cls_aiml_2025_2029', '927625BAM001', '{}', 'ABINIVESH D', 'student', false, true, true, null, true),
+  ('usr_927625bam002', 'cls_aiml_2025_2029', '927625BAM002', '{}', 'ABISHEK M', 'student', false, true, true, null, true),
+  ('usr_927625bam003', 'cls_aiml_2025_2029', '927625BAM003', '{}', 'AJEYHARSAN P', 'student', false, true, true, null, true),
+  ('usr_927625bam004', 'cls_aiml_2025_2029', '927625BAM004', '{}', 'AKSHAYA LAKSHMI C', 'student', false, true, true, null, true),
+  ('usr_927625bam005', 'cls_aiml_2025_2029', '927625BAM005', '{}', 'ANBARASU S', 'student', false, true, true, null, true),
+  ('usr_927625bam006', 'cls_aiml_2025_2029', '927625BAM006', '{}', 'ASWANTH M S', 'student', false, true, true, null, true),
+  ('usr_927625bam007', 'cls_aiml_2025_2029', '927625BAM007', '{}', 'BALAJI K', 'student', false, true, true, null, true),
+  ('usr_927625bam008', 'cls_aiml_2025_2029', '927625BAM008', '{}', 'GOHUL SHIVA K A', 'student', false, true, true, null, true),
+  ('usr_927625bam009', 'cls_aiml_2025_2029', '927625BAM009', '{}', 'GOPIKA M', 'student', false, true, true, null, true),
+  ('usr_927625bam010', 'cls_aiml_2025_2029', '927625BAM010', '{}', 'GURUNANDHAN G', 'student', false, true, true, null, true),
+  ('usr_927625bam011', 'cls_aiml_2025_2029', '927625BAM011', '{}', 'HANISHKUMAR S', 'student', false, true, true, null, true),
+  ('usr_927625bam012', 'cls_aiml_2025_2029', '927625BAM012', '{}', 'HARSHA V', 'student', false, true, true, null, true),
+  ('usr_927625bam013', 'cls_aiml_2025_2029', '927625BAM013', '{}', 'HARSHAN T V', 'student', false, true, true, null, true),
+  ('usr_927625bam014', 'cls_aiml_2025_2029', '927625BAM014', '{}', 'JEYAPRANITHA P', 'student', false, true, true, null, true),
+  ('usr_927625bam015', 'cls_aiml_2025_2029', '927625BAM015', '{}', 'KARTHIKAYAN S', 'student', false, true, true, null, true),
+  ('usr_927625bam016', 'cls_aiml_2025_2029', '927625BAM016', '{}', 'KAVI SHREE P', 'student', false, true, true, null, true),
+  ('usr_927625bam017', 'cls_aiml_2025_2029', '927625BAM017', '{}', 'KRISHNA KUMAR P V', 'student', false, true, true, null, true),
+  ('usr_927625bam018', 'cls_aiml_2025_2029', '927625BAM018', '{}', 'LAKSHITHA M R', 'student', false, true, true, null, true),
+  ('usr_927625bam019', 'cls_aiml_2025_2029', '927625BAM019', '{}', 'LOHITH M', 'student', false, true, true, null, true),
+  ('usr_927625bam020', 'cls_aiml_2025_2029', '927625BAM020', '{}', 'MITHRA V', 'student', false, true, true, null, true),
+  ('usr_927625bam022', 'cls_aiml_2025_2029', '927625BAM022', '{}', 'MUTHUKUMARAN C', 'student', false, true, true, null, true),
+  ('usr_927625bam023', 'cls_aiml_2025_2029', '927625BAM023', '{}', 'NARESH R', 'student', false, true, true, null, true),
+  ('usr_927625bam024', 'cls_aiml_2025_2029', '927625BAM024', '{}', 'NITHISHREE K', 'student', false, true, true, null, true),
+  ('usr_927625bam025', 'cls_aiml_2025_2029', '927625BAM025', '{}', 'PAVITHRA S', 'student', false, true, true, null, true),
+  ('usr_927625bam026', 'cls_aiml_2025_2029', '927625BAM026', '{}', 'PRADEEPA S', 'student', false, true, true, null, true),
+  ('usr_927625bam027', 'cls_aiml_2025_2029', '927625BAM027', '{}', 'PRANAV S', 'student', false, true, true, null, true),
+  ('usr_927625bam028', 'cls_aiml_2025_2029', '927625BAM028', '{}', 'PRAVEEN S', 'student', false, true, true, null, true),
+  ('usr_927625bam029', 'cls_aiml_2025_2029', '927625BAM029', '{}', 'PRAVIN KUMAR SURESH KUMAR', 'student', false, true, true, null, true),
+  ('usr_927625bam030', 'cls_aiml_2025_2029', '927625BAM030', '{}', 'RADHA V', 'student', false, true, true, null, true),
+  ('usr_927625bam031', 'cls_aiml_2025_2029', '927625BAM031', '{}', 'RAGAVI S', 'student', false, true, true, null, true),
+  ('usr_927625bam032', 'cls_aiml_2025_2029', '927625BAM032', '{}', 'RAMYASRI S', 'student', false, true, true, null, true),
+  ('usr_927625bam033', 'cls_aiml_2025_2029', '927625BAM033', '{}', 'RAVIMANI M', 'student', false, true, true, null, true),
+  ('usr_927625bam034', 'cls_aiml_2025_2029', '927625BAM034', '{}', 'RITHICK S', 'student', false, true, true, null, true),
+  ('usr_927625bam035', 'cls_aiml_2025_2029', '927625BAM035', '{}', 'SABARISH S', 'student', false, true, true, null, true),
+  ('usr_927625bam036', 'cls_aiml_2025_2029', '927625BAM036', '{}', 'SADHURYA G', 'student', false, true, true, null, true),
+  ('usr_927625bam037', 'cls_aiml_2025_2029', '927625BAM037', '{}', 'SAHANA B', 'student', false, true, true, null, true),
+  ('usr_927625bam038', 'cls_aiml_2025_2029', '927625BAM038', '{}', 'SAILESH K', 'student', false, true, true, null, true),
+  ('usr_927625bam039', 'cls_aiml_2025_2029', '927625BAM039', '{}', 'SAKTHI SABAREESWARAN P', 'student', false, true, true, null, true),
+  ('usr_927625bam040', 'cls_aiml_2025_2029', '927625BAM040', '{}', 'SAKTHIVEL S', 'student', false, true, true, null, true),
+  ('usr_927625bam041', 'cls_aiml_2025_2029', '927625BAM041', '{}', 'SAMYUKTHA M', 'student', false, true, true, null, true),
+  ('usr_927625bam042', 'cls_aiml_2025_2029', '927625BAM042', '{}', 'SANJAY B', 'student', false, true, true, null, true),
+  ('usr_927625bam043', 'cls_aiml_2025_2029', '927625BAM043', '{}', 'SANJU S', 'student', false, true, true, null, true),
+  ('usr_927625bam044', 'cls_aiml_2025_2029', '927625BAM044', '{}', 'SANTHOSH RAJ R R', 'student', false, true, true, null, true),
+  ('usr_927625bam045', 'cls_aiml_2025_2029', '927625BAM045', '{}', 'SHANTHOSH D', 'student', false, true, true, null, true),
+  ('usr_927625bam046', 'cls_aiml_2025_2029', '927625BAM046', '{}', 'SHRI HARINI A', 'student', false, true, true, null, true),
+  ('usr_927625bam047', 'cls_aiml_2025_2029', '927625BAM047', '{}', 'SHRIMUKESH', 'student', false, true, true, null, true),
+  ('usr_927625bam048', 'cls_aiml_2025_2029', '927625BAM048', '{}', 'SOBIYA E', 'student', false, true, true, null, true),
+  ('usr_927625bam049', 'cls_aiml_2025_2029', '927625BAM049', '{}', 'SOPHIYA S', 'student', false, true, true, null, true),
+  ('usr_927625bam050', 'cls_aiml_2025_2029', '927625BAM050', '{}', 'SRI NITHIT T', 'student', false, true, true, null, true),
+  ('usr_927625bam051', 'cls_aiml_2025_2029', '927625BAM051', '{}', 'SRIRAM S N', 'student', false, true, true, null, true),
+  ('usr_927625bam052', 'cls_aiml_2025_2029', '927625BAM052', '{}', 'SUDHARSAN N S', 'student', false, true, true, null, true),
+  ('usr_927625bam053', 'cls_aiml_2025_2029', '927625BAM053', '{}', 'SUDHARSUN K', 'student', false, true, true, null, true),
+  ('usr_927625bam054', 'cls_aiml_2025_2029', '927625BAM054', '{}', 'SUGANANTH MOHANKUMAR', 'student', false, true, true, null, true),
+  ('usr_927625bam056', 'cls_aiml_2025_2029', '927625BAM056', '{}', 'SURYA S', 'student', false, true, true, null, true),
+  ('usr_927625bam057', 'cls_aiml_2025_2029', '927625BAM057', ARRAY['BAM057'], 'SURYA V M', 'admin', true, true, true, null, true),
+  ('usr_927625bam058', 'cls_aiml_2025_2029', '927625BAM058', '{}', 'THANYA G', 'student', false, true, true, null, true),
+  ('usr_927625bam059', 'cls_aiml_2025_2029', '927625BAM059', '{}', 'VASAN T', 'student', false, true, true, null, true),
+  ('usr_927625bam060', 'cls_aiml_2025_2029', '927625BAM060', '{}', 'VEDHA VARSHINI T', 'student', false, true, true, null, true),
+  ('usr_927625bam061', 'cls_aiml_2025_2029', '927625BAM061', '{}', 'VIKRAM S', 'student', false, true, true, null, true),
+  ('usr_927625bam062', 'cls_aiml_2025_2029', '927625BAM062', '{}', 'VISHALINI Y', 'student', false, true, true, null, true),
+  ('usr_927625bam063', 'cls_aiml_2025_2029', '927625BAM063', '{}', 'YUVAHARSHINI E', 'student', false, true, true, null, true),
+  ('usr_927625bam401', 'cls_aiml_2025_2029', '927625BAM401', '{}', 'SHAHUL HAMEED', 'student', false, true, true, null, true),
+  ('usr_admin_elankeerthana', 'cls_aiml_2025_2029', 'ELANKEERTHANA', '{}', 'ELANKEERTHANA', 'admin', false, false, true, null, true);
 
--- Verification: should return 62 roster students, 2 admins, 63 accounts, 0 polls, 0 responses
+-- Verification: 1 classroom, 62 roster students, 2 admins, 1 super admin (SURYA V M), 0 polls
 select
-  (select count(*) from public.class_users where in_roster = true and active = true) as total_roster_students,
-  (select count(*) from public.class_users where role = 'admin' and active = true) as total_admins,
+  (select count(*) from public.classrooms) as total_classrooms,
+  (select count(*) from public.class_users where classroom_id = 'cls_aiml_2025_2029' and in_roster = true and active = true) as aiml_roster_students,
+  (select count(*) from public.class_users where is_super_admin = true) as super_admins,
   (select count(*) from public.class_users) as total_accounts,
-  (select count(*) from public.polls) as total_polls,
-  (select count(*) from public.poll_responses) as total_responses;
+  (select count(*) from public.polls) as total_polls;
