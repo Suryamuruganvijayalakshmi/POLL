@@ -596,22 +596,6 @@
       else bindStudentPollsHandlers();
     } else if (state.activeTab === 'closed' && !isAdmin) {
       bindOpenParticipantsButtons();
-
-    appEl.querySelectorAll('[data-quick-pdf]').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        const pollId = btn.dataset.quickPdf;
-        btn.disabled = true;
-        try {
-          const data = await api('GET', `/api/polls/${encodeURIComponent(pollId)}/participants`);
-          window.ClassPollPDF.downloadPollPdf(data);
-          toast('PDF report downloaded!', 'success');
-        } catch (err) {
-          toast(err.message, 'error');
-        } finally {
-          btn.disabled = false;
-        }
-      });
-    });
     } else if (state.activeTab === 'participants') {
       bindParticipantsHandlers();
     } else if (state.activeTab === 'students' && isAdmin) {
@@ -835,22 +819,6 @@
     });
 
     bindOpenParticipantsButtons();
-
-    appEl.querySelectorAll('[data-quick-pdf]').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        const pollId = btn.dataset.quickPdf;
-        btn.disabled = true;
-        try {
-          const data = await api('GET', `/api/polls/${encodeURIComponent(pollId)}/participants`);
-          window.ClassPollPDF.downloadPollPdf(data);
-          toast('PDF report downloaded!', 'success');
-        } catch (err) {
-          toast(err.message, 'error');
-        } finally {
-          btn.disabled = false;
-        }
-      });
-    });
   }
 
   function bindOpenParticipantsButtons() {
