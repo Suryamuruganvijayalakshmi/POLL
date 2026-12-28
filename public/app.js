@@ -20,6 +20,8 @@
     studentSearch: '',
     drafts: {},
     loginRegNo: '',
+    showLoginPw: false,
+    showLoginHelp: false,
     authError: '',
     modal: null
   };
@@ -369,6 +371,12 @@
   // -------------------------------------------------------------------------
   // Auth Screen (Register Number / Admin ID Login — stays signed in!)
   // -------------------------------------------------------------------------
+  function getInitials(name) {
+    const parts = String(name || 'U').trim().split(/\s+/).filter(Boolean);
+    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+    return (parts[0][0] + parts[1][0]).toUpperCase();
+  }
+
   function renderAuthScreen() {
     appEl.innerHTML = `
       <main class="auth-shell">
@@ -377,10 +385,15 @@
             <div class="brand-icon">${ICONS.logo}</div>
             <div>
               <h1 class="brand-title">ClassPoll</h1>
-              <p class="brand-subtitle">2025 BAM · Classroom Polls &amp; Sign-ups</p>
+              <p class="brand-subtitle">AIML 2025-2029 · Classroom Polls &amp; Sign-ups</p>
             </div>
           </div>
-          <p class="auth-intro">Sign in to view polls.</p>
+
+          <div class="product-pills">
+            <span class="product-pill">Live Tracking</span>
+            <span class="product-pill">Charts &amp; PDF</span>
+            <span class="product-pill">Multi-Classroom</span>
+          </div>
 
           <form id="login-form" novalidate>
             <div class="field">
@@ -389,17 +402,55 @@
             </div>
             <div class="field">
               <label for="login-password">Password</label>
-              <input id="login-password" class="input" type="password" autocomplete="current-password" placeholder="Enter your password" required />
+              <div class="pw-wrap">
+                <input id="login-password" class="input" type="${state.showLoginPw ? 'text' : 'password'}" autocomplete="current-password" placeholder="Enter your password" required />
+                <button type="button" class="pw-toggle" id="pw-toggle-btn">${state.showLoginPw ? 'Hide' : 'Show'}</button>
+              </div>
             </div>
             ${state.authError ? `<div class="alert alert-error" role="alert">${esc(state.authError)}</div>` : ''}
             <button type="submit" class="btn btn-primary btn-block" id="login-submit-btn">Sign in</button>
           </form>
 
           <button type="button" class="btn btn-soft btn-block mt-10" id="open-create-cls-btn">+ Create a new classroom</button>
+
+          <div class="login-help-toggle">
+            <button type="button" class="btn btn-ghost btn-sm" id="toggle-login-help-btn">${state.showLoginHelp ? 'Hide login details' : 'Login details'}</button>
+          </div>
+
+          ${state.showLoginHelp ? `
+            <div class="login-details-panel">
+              <div class="login-details-row"><span><strong>Students</strong></span><span>Reg No for ID &amp; initial password</span></div>
+              <div class="login-details-row"><span><strong>Class Admins</strong></span><span>BAM057 · ELANKEERTHANA</span></div>
+              <div class="login-details-row"><span><strong>Session</strong></span><span>30 days (sign out anytime)</span></div>
+              <div class="login-details-row"><span><strong>Approvals</strong></span><span>SURYA V M (BAM057)</span></div>
+            </div>
+          ` : ''}
         </div>
-        <p class="auth-privacy-note">New classrooms require approval from <strong>SURYA V M (BAM057)</strong> before students and admins can sign in.</p>
+        <p class="auth-privacy-note">ClassPoll · Multi-Classroom Polling Platform</p>
       </main>
     `;
+
+    const pwToggle = document.getElementById('pw-toggle-btn');
+    if (pwToggle) {
+      pwToggle.addEventListener('click', () => {
+        const pwVal = document.getElementById('login-password').value;
+        state.loginRegNo = document.getElementById('login-reg').value;
+        state.showLoginPw = !state.showLoginPw;
+        renderAuthScreen();
+        document.getElementById('login-password').value = pwVal;
+      });
+    }
+
+    const helpBtn = document.getElementById('toggle-login-help-btn');
+    if (helpBtn) {
+      helpBtn.addEventListener('click', () => {
+        const pwVal = document.getElementById('login-password').value;
+        state.loginRegNo = document.getElementById('login-reg').value;
+        state.showLoginHelp = !state.showLoginHelp;
+        renderAuthScreen();
+        document.getElementById('login-password').value = pwVal;
+      });
+    }
 
     const createClsBtn = document.getElementById('open-create-cls-btn');
     if (createClsBtn) {
@@ -491,11 +542,13 @@
             <div class="brand-icon brand-icon-sm">${ICONS.logo}</div>
             <div>
               <div class="brand-title">ClassPoll</div>
+              <div class="brand-cls-tag">${esc(state.user.classroomName || 'AIML 2025-2029')}</div>
             </div>
           </div>
           <div class="topbar-user">
+            <span class="avatar-circle" aria-hidden="true">${esc(getInitials(state.user.name))}</span>
             <span class="topbar-name">${esc(state.user.name)}</span>
-            <span class="badge ${isAdmin ? 'badge-primary' : 'badge-neutral'}">${isAdmin ? 'Admin' : esc(state.user.regNo)}</span>
+            <span class="badge ${isSuper ? 'badge-warning' : isAdmin ? 'badge-primary' : 'badge-neutral'}">${isSuper ? 'Super Admin' : isAdmin ? 'Admin' : esc(state.user.regNo)}</span>
             <button type="button" class="btn btn-ghost btn-sm topbar-logout" id="header-logout-btn">Sign out</button>
           </div>
         </div>
@@ -512,6 +565,7 @@
 
       <main class="main-content">
         ${bodyHtml}
+        <footer class="product-footer">ClassPoll · Classroom Polls &amp; Sign-ups · 30-day secure sessions</footer>
       </main>
 
       <nav class="bottom-nav" aria-label="Mobile navigation">
@@ -580,15 +634,19 @@
       <div class="page-header">
         <div>
           <h1 class="page-title">Open polls</h1>
-          <p class="page-subtitle">${
-            openPolls.length === 0
-              ? 'No polls waiting right now.'
-              : pending > 0
-                ? `You have ${pending} poll${pending === 1 ? '' : 's'} left to answer.`
-                : 'All caught up! You can still change your response until polls close.'
-          }</p>
+          <p class="page-subtitle">Welcome back, ${esc(state.user.name)} · ${esc(state.user.classroomName || 'AIML 2025-2029')}</p>
         </div>
         ${openPolls.length > 0 && pending === 0 ? '<span class="badge badge-success">All recorded</span>' : ''}
+      </div>
+      <div class="stats-strip">
+        <div class="stat-tile">
+          <div class="stat-tile-value stat-tile-accent">${openPolls.length}</div>
+          <div class="stat-tile-label">Open polls</div>
+        </div>
+        <div class="stat-tile">
+          <div class="stat-tile-value ${pending > 0 ? 'stat-tile-warn' : ''}">${pending}</div>
+          <div class="stat-tile-label">Pending your vote</div>
+        </div>
       </div>
     `;
 
@@ -828,14 +886,35 @@
     const openCount = state.polls.filter((p) => !p.isClosed).length;
     const closedCount = state.polls.filter((p) => p.isClosed).length;
     const studentCount = state.students.filter((s) => s.active && s.inRoster !== false).length;
+    const isSuper = Boolean(state.user.isSuperAdmin);
+    const pendingClsCount = isSuper ? state.classrooms.filter((c) => c.status === 'pending').length : 0;
 
     return `
       <div class="page-header">
         <div>
           <h1 class="page-title">Open polls</h1>
-          <p class="page-subtitle">${esc(state.user.classroomName || 'AIML 2025-2029')} · ${studentCount} students · ${openCount} open poll${openCount === 1 ? '' : 's'}.</p>
+          <p class="page-subtitle">${esc(state.user.classroomName || 'AIML 2025-2029')} · Classroom dashboard</p>
         </div>
         <button type="button" class="btn btn-primary" id="create-poll-btn">${ICONS.plus} Create poll</button>
+      </div>
+
+      <div class="stats-strip stats-strip-4">
+        <div class="stat-tile">
+          <div class="stat-tile-value stat-tile-accent">${openCount}</div>
+          <div class="stat-tile-label">Open polls</div>
+        </div>
+        <div class="stat-tile">
+          <div class="stat-tile-value">${studentCount}</div>
+          <div class="stat-tile-label">Active students</div>
+        </div>
+        <div class="stat-tile">
+          <div class="stat-tile-value">${closedCount}</div>
+          <div class="stat-tile-label">Closed polls</div>
+        </div>
+        <div class="stat-tile">
+          <div class="stat-tile-value ${pendingClsCount > 0 ? 'stat-tile-warn' : ''}">${isSuper ? pendingClsCount : state.polls.length}</div>
+          <div class="stat-tile-label">${isSuper ? 'Pending classes' : 'Total polls'}</div>
+        </div>
       </div>
 
       <div class="toolbar">

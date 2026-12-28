@@ -1,48 +1,48 @@
 /*
- * Moonlit Petals — Full-site ambient background layer for ClassPoll (2025 BAM)
+ * Moonlit Petals — Full-site product backdrop for ClassPoll
  * Adapted from components/originkit/ui/moonlit-petals.tsx.
  *
- * - Tree sits strictly along the LEFT edge so the center polls/cards stay clear.
- * - Falling petals and soft bokeh drift smoothly across 100% of the viewport.
- * - pointer-events: none ensures it never blocks or disturbs any button or form.
+ * - Large, lush backlit blossom tree pinned along the LEFT edge on the entire site.
+ * - Petals and soft glowing bokeh fall continuously FROM THE TOP across 100% of the viewport.
+ * - pointer-events: none guarantees every button, input, and poll card stays 100% responsive.
  */
 (function () {
   'use strict';
 
   const ADVANCED = {
     seed: 7,
-    flowers: 6800,
-    flowerSize: 6.2,
-    clumpSize: 11,
-    twigs: 24,
-    crownReach: 72, // Keeps the tree strictly along the left side without disturbing the center
+    flowers: 10200,
+    flowerSize: 6.4,
+    clumpSize: 12,
+    twigs: 30,
+    crownReach: 104,
     branchColor: '#3E3539',
-    highlight: 105,
-    dofBlur: 2.8,
+    highlight: 108,
+    dofBlur: 3,
     petalColor: '#EDE6EA',
-    petalSize: 105,
-    fallSpeed: 72,
-    nearShare: 18,
-    drift: 38, // Gentle rightward breeze so petals flow across the entire site!
+    petalSize: 112,
+    fallSpeed: 88,
+    nearShare: 20,
+    drift: 16, // Gentle breeze so petals fall primarily from the top with graceful sway
     wobble: 100,
-    swayAmp: 8,
-    swayPeriod: 3600,
-    bokehFirst: 1800,
-    bokehEvery: 5400,
-    bokehSize: 6.5,
-    bokehOpacity: 55,
-    haloSize: 100,
-    hazeColor: '#352645',
-    hazeOpacity: 48
+    swayAmp: 9,
+    swayPeriod: 3400,
+    bokehFirst: 1400,
+    bokehEvery: 4400,
+    bokehSize: 7.5,
+    bokehOpacity: 65,
+    haloSize: 105,
+    hazeColor: '#38254A',
+    hazeOpacity: 52
   };
 
   const PROPS = {
-    background: '#0D0914',
+    background: '#0B0812',
     blossomColor: '#CFA0FF',
-    speed: 85,
-    petals: 95,
-    scale: 98,
-    glow: 58
+    speed: 90,
+    petals: 125,
+    scale: 112,
+    glow: 62
   };
 
   const TAU = Math.PI * 2;
@@ -112,19 +112,20 @@
     return Math.atan2(dy, dx);
   }
 
+  // Full lush limbs sweeping from the left edge
   const LIMBS = [
-    [-20, 10, 175, -24, 380, 52, 5],
-    [-20, 60, 200, 38, 410, 170, 6],
-    [55, -20, 215, 22, 330, 130, 4],
-    [-20, 130, 165, 138, 360, 275, 5],
-    [-20, 205, 135, 232, 285, 375, 5],
-    [-15, 280, 82, 320, 185, 430, 4],
-    [-20, 350, 54, 380, 110, 440, 3]
+    [-20, 8, 200, -30, 440, 58, 5.5],
+    [-20, 58, 235, 38, 480, 185, 6.5],
+    [60, -20, 255, 22, 380, 145, 4.5],
+    [-20, 128, 195, 138, 435, 285, 5.5],
+    [-20, 205, 155, 235, 345, 385, 5.5],
+    [-15, 280, 95, 322, 220, 435, 4.5],
+    [-20, 350, 66, 382, 132, 445, 3.5]
   ];
 
   const EDGE = [
-    [-20, 340], [0, 350], [40, 375], [110, 390], [185, 415], [230, 385],
-    [270, 355], [330, 325], [390, 290], [414, 260], [440, 240]
+    [-20, 400], [0, 405], [40, 430], [110, 450], [185, 485], [230, 465],
+    [270, 438], [330, 406], [390, 360], [414, 330], [440, 310]
   ];
 
   function edgeX(y) {
@@ -137,7 +138,7 @@
     return EDGE[EDGE.length - 1][1];
   }
 
-  const isBlur = (x, y) => (x < 130 && y > 255) || (x < 30 && y > 140);
+  const isBlur = (x, y) => (x < 165 && y > 255) || (x < 35 && y > 140);
 
   function mk(w, h) {
     const c = document.createElement('canvas');
@@ -155,7 +156,7 @@
     const clipLine = (pts) => {
       const out = [];
       for (const p of pts) {
-        if (p.x > ex(p.y) + 22 || p.y > bottom + 16) break;
+        if (p.x > ex(p.y) + 25 || p.y > bottom + 16) break;
         out.push(p);
       }
       return out;
@@ -195,7 +196,7 @@
       for (let j = 0; j < 7; j++) {
         const t = 0.15 + (0.8 * (j + rng())) / 7;
         const q = quad(A, C, B, t);
-        grow(q.x, q.y, quadAngle(A, C, B, t) + (j % 2 ? 0.5 : -0.4), 40 + rng() * 48, w * 0.4, 2);
+        grow(q.x, q.y, quadAngle(A, C, B, t) + (j % 2 ? 0.5 : -0.4), 45 + rng() * 55, w * 0.4, 2);
       }
     });
 
@@ -203,19 +204,19 @@
       const e = ex(y);
       if (x > e) return 0;
       let d = 1;
-      const cv = ((x - 205 * R) / (70 * R)) ** 2 + ((y - 200) / 68) ** 2;
-      if (cv < 1) d *= 0.08 + 0.6 * cv * cv;
-      if (y > 235 && x > 145 * R) d *= 0.14;
-      if (y > bottom - 29) d *= 0.5;
-      d *= clamp(0.35 + 1.1 * vnoise(x / 38, y / 38, seed), 0, 1.2);
+      const cv = ((x - 235 * R) / (80 * R)) ** 2 + ((y - 200) / 68) ** 2;
+      if (cv < 1) d *= 0.06 + 0.6 * cv * cv;
+      if (y > 235 && x > 165 * R) d *= 0.14;
+      if (y > bottom - 29) d *= 0.55;
+      d *= clamp(0.38 + 1.1 * vnoise(x / 38, y / 38, seed), 0, 1.2);
       return clamp01(d);
     };
 
     const light = (fx, fy, cx, cy, r) => {
       const e = ex(fy);
-      let L = 0.3 + 0.55 * (fx / (420 * R)) - 0.3 * Math.min(1.1, Math.max(0, (fy - 170) / 240));
+      let L = 0.3 + 0.56 * (fx / (485 * R)) - 0.32 * Math.min(1.1, Math.max(0, (fy - 170) / 240));
       L += (0.25 * (fx - cx - (fy - cy))) / (2 * r + 1);
-      L += 0.16 * smooth(e - 65, e, fx);
+      L += 0.16 * smooth(e - 72, e, fx);
       L += (rng() - 0.5) * 0.2;
       if (isBlur(fx, fy)) L -= 0.08;
       return clamp01(L);
@@ -227,7 +228,7 @@
     const lobeMap = new Map();
     const K = Math.max(20, Math.round(total / 13));
     let made = 0;
-    const xMax = ex(185) + 18;
+    const xMax = ex(185) + 22;
 
     for (let tries = 0; tries < K * 30 && made < K; tries++) {
       const x = -12 + rng() * xMax;
@@ -237,12 +238,12 @@
       const r = clumpSize * (0.6 + 0.6 * rng());
       const n = Math.max(3, Math.round(13 * (r / clumpSize) ** 2));
       let lobe = null;
-      if (x > ex(y) - 52 && y > 15 && y < 250) {
+      if (x > ex(y) - 56 && y > 15 && y < 260) {
         const key = Math.floor(y / 40);
         lobe = lobeMap.get(key) || null;
         if (!lobe) {
           const yc = key * 40 + 20;
-          lobe = { pts: [], flowers: [], anchor: { x: ex(yc) - 105, y: yc }, tip: { x: ex(yc), y: yc }, back: false };
+          lobe = { pts: [], flowers: [], anchor: { x: ex(yc) - 120, y: yc }, tip: { x: ex(yc), y: yc }, back: false };
           lobeMap.set(key, lobe);
           groups.push(lobe);
         }
@@ -252,7 +253,7 @@
         const dd = Math.sqrt(rng()) * r;
         const fx = x + Math.cos(a) * dd;
         const fy = y + Math.sin(a) * dd * 0.85;
-        if (fx > ex(fy) + 5 || fy < -12 || fy > bottom + 12 || fx < -12) continue;
+        if (fx > ex(fy) + 6 || fy < -12 || fy > bottom + 12 || fx < -12) continue;
         const f = { x: fx, y: fy, r: fs * 0.5 * (0.65 + rng() * 0.65), L: light(fx, fy, x, y, r), rot: rng() * TAU };
         if (lobe) lobe.flowers.push(f);
         else if (isBlur(fx, fy)) coreBlur.push(f);
@@ -261,10 +262,10 @@
     }
 
     for (let i = 0; i < sprays; i++) {
-      const xr = 175 + 225 * ((i + rng()) / Math.max(1, sprays));
+      const xr = 190 + 275 * ((i + rng()) / Math.max(1, sprays));
       let x = xr * R;
-      let y = 135 + 0.18 * (xr - 175) + rng() * 45;
-      const len = (60 + rng() * 125) * (xr < 290 ? 1 : 0.72);
+      let y = 130 + 0.18 * (xr - 190) + rng() * 48;
+      const len = (65 + rng() * 140) * (xr < 340 ? 1 : 0.72);
       let a = Math.PI / 2 + (rng() - 0.5) * 0.5;
       const pts = [{ x, y }];
       const flowers = [];
@@ -275,16 +276,16 @@
         a += (Math.PI / 2 - a) * 0.1 + (rng() - 0.5) * 0.15;
         x += Math.cos(a) * 6;
         y += Math.sin(a) * 6;
-        if (y > bottom - 16) break;
+        if (y > bottom - 14) break;
         pts.push({ x, y });
         dist += 6;
         if (dist >= nextF) {
           nextF = dist + 10 + rng() * 7;
           const last = s >= steps - 2;
-          const fr = last ? 7 + rng() * 3 : 4 + rng() * 4;
+          const fr = last ? 7.5 + rng() * 3.5 : 4 + rng() * 4;
           const ox = x + (rng() - 0.5) * 8;
           const oy = y;
-          if (ox > ex(oy) + 22) continue;
+          if (ox > ex(oy) + 28) continue;
           const n = Math.round(fr * fr * 0.18) + 3;
           for (let k = 0; k < n; k++) {
             const aa = rng() * TAU;
@@ -307,10 +308,10 @@
   }
 
   function bakeScene(Wd, Hd, geo) {
-    // Keep the tree confined cleanly to the left side regardless of ultrawide/laptop aspect
+    // LARGE dramatic left-side blossom tree spanning full viewport height
     const u = (Hd / 414) * (PROPS.scale / 100);
-    const maxTreeW = Math.min(Wd * 0.34, Hd * 0.72);
-    const baseTreeW = 415 * (ADVANCED.crownReach / 100) * u;
+    const maxTreeW = Math.min(Wd * 0.46, Hd * 1.05);
+    const baseTreeW = 485 * (ADVANCED.crownReach / 100) * u;
     const sx = baseTreeW > maxTreeW ? u * (maxTreeW / baseTreeW) : u;
     const sy = u;
 
@@ -326,14 +327,14 @@
     for (let i = 0; i <= 64; i++) {
       const L = i / 64;
       const b = Math.min(1.3, 0.34 + 0.96 * Math.pow(L, 1.1) * hl);
-      const c = b <= 1 ? [blossom[0] * b, blossom[1] * b, blossom[2] * b] : mix(blossom, white, Math.min(0.3, b - 1));
+      const c = b <= 1 ? [blossom[0] * b, blossom[1] * b, blossom[2] * b] : mix(blossom, white, Math.min(0.32, b - 1));
       pal.push(rgbStr(c));
       dark.push(rgbStr(mix(c, [20, 10, 18], 0.45)));
-      lite.push(rgbStr(mix(c, white, 0.28)));
+      lite.push(rgbStr(mix(c, white, 0.3)));
       const b0 = Math.min(1, b);
       eye.push(rgbStr([eyeBase[0] * b0, eyeBase[1] * b0, eyeBase[2] * b0]));
     }
-    const peak = rgbStr(mix(blossom, white, 0.35));
+    const peak = rgbStr(mix(blossom, white, 0.36));
 
     const drawFlowers = (g, fl, res = 1) => {
       const list = fl.slice().sort((a, b) => a.L - b.L);
@@ -369,9 +370,9 @@
           g.fill();
           g.strokeStyle = dark[ci];
           g.lineWidth = Math.max(0.45 / res, R * 0.07);
-          g.globalAlpha = 0.48;
+          g.globalAlpha = 0.5;
           g.stroke();
-          g.globalAlpha = 0.4 * f.L;
+          g.globalAlpha = 0.42 * f.L;
           g.fillStyle = lite[ci];
           g.beginPath();
           for (let k = 0; k < 5; k++) {
@@ -390,7 +391,7 @@
           g.restore();
         }
         if (f.L > 0.78) {
-          g.globalAlpha = 0.3 * smooth(0.78, 1, f.L);
+          g.globalAlpha = 0.32 * smooth(0.78, 1, f.L);
           g.fillStyle = peak;
           g.beginPath();
           g.arc(X + R * 0.2, Y - R * 0.2, R * 0.4, 0, TAU);
@@ -412,8 +413,7 @@
       }
     };
 
-    // Tree canvases only cover the left side strip for blazing performance!
-    const treeW = Math.min(Wd, Math.ceil(maxTreeW + 80 * u));
+    const treeW = Math.min(Wd, Math.ceil(maxTreeW + 90 * u));
 
     const core = mk(treeW, Hd);
     const cg = core.getContext('2d');
@@ -459,25 +459,25 @@
     for (const gr of geo.groups) for (const f of gr.flowers) allF.push(f);
     for (const f of allF) {
       if (f.L < 0.78) continue;
-      hg.globalAlpha = 0.65 * ((f.L - 0.78) / 0.22);
+      hg.globalAlpha = 0.7 * ((f.L - 0.78) / 0.22);
       hg.beginPath();
-      hg.arc(f.x * sx, f.y * sy, f.r * u * 1.5, 0, TAU);
+      hg.arc(f.x * sx, f.y * sy, f.r * u * 1.6, 0, TAU);
       hg.fill();
     }
 
-    // Full-site twilight backdrop (deep plum-navy midnight glow on the left)
     const bg = mk(Wd / 2, Hd / 2);
     const b = bg.getContext('2d');
     b.setTransform(0.5, 0, 0, 0.5, 0, 0);
     const lin = b.createLinearGradient(0, 0, Wd, Hd);
-    lin.addColorStop(0, '#130D1F');
-    lin.addColorStop(0.55, '#0E0A16');
-    lin.addColorStop(1, '#120E1D');
+    lin.addColorStop(0, '#140C22');
+    lin.addColorStop(0.45, '#0B0812');
+    lin.addColorStop(1, '#110D1B');
     b.fillStyle = lin;
     b.fillRect(0, 0, Wd, Hd);
 
-    const haze = parseColor(ADVANCED.hazeColor, [53, 38, 69]);
-    const hz = b.createRadialGradient(treeW * 0.55, Hd * 0.28, 0, treeW * 0.55, Hd * 0.28, Math.max(Wd * 0.42, Hd * 0.65));
+    // Warm moonlit halo right behind the large left tree
+    const haze = parseColor(ADVANCED.hazeColor, [56, 37, 74]);
+    const hz = b.createRadialGradient(treeW * 0.62, Hd * 0.28, 0, treeW * 0.62, Hd * 0.28, Math.max(Wd * 0.45, Hd * 0.72));
     hz.addColorStop(0, rgbStr(haze, ADVANCED.hazeOpacity / 100));
     hz.addColorStop(1, rgbStr(haze, 0));
     b.fillStyle = hz;
@@ -518,9 +518,9 @@
     const blossom = parseColor(PROPS.blossomColor, [207, 160, 255]);
     const pc = parseColor(ADVANCED.petalColor, [237, 230, 234]);
     const petalCols = [];
-    for (let i = 0; i < 8; i++) petalCols.push(rgbStr(mix(pc, blossom, (i / 7) * 0.6)));
+    for (let i = 0; i < 8; i++) petalCols.push(rgbStr(mix(pc, blossom, (i / 7) * 0.62)));
 
-    // Spawn petals flowing from the left tree across the ENTIRE viewport!
+    // Every petal falls continuously FROM THE TOP edge across the full width of the screen
     const pr = mulberry32(ADVANCED.seed + 5);
     const liveRng = mulberry32(ADVANCED.seed + 17);
     const parts = [];
@@ -528,22 +528,22 @@
       const z = Math.pow(pr(), Math.log(0.7) / Math.log(1 - ADVANCED.nearShare / 100));
       parts.push({
         x: pr(),
-        y: -0.05 + pr() * 1.1,
+        y: -0.06 + pr() * 1.12,
         z,
         ph: pr() * TAU,
-        wob: TAU / (1.2 + pr()),
+        wob: TAU / (1.3 + pr()),
         spin: pr() * TAU,
         spinV: 1.2 + pr() * 2.2,
         rot: pr() * TAU,
         ci: Math.floor(pr() * 8),
-        a: clamp(0.4 + 0.55 * z + (pr() - 0.5) * 0.18, 0.25, 0.92)
+        a: clamp(0.42 + 0.55 * z + (pr() - 0.5) * 0.16, 0.28, 0.96)
       });
     }
     parts.sort((a, b) => a.z - b.z);
 
     const bokehRng = mulberry32(ADVANCED.seed + 23);
-    const ev = [{ t0: 0.5, x: 0.68, s: 0.45 }, { t0: 2.1, x: 0.85, s: 0.8 }];
-    let nextEv = 5.4;
+    const ev = [{ t0: 0.4, x: 0.58, s: 0.5 }, { t0: 1.9, x: 0.82, s: 0.85 }];
+    let nextEv = 4.4;
 
     let geo = null;
     let scene = null;
@@ -571,7 +571,7 @@
       }
 
       while (nextEv < t + 1) {
-        ev.push({ t0: nextEv, x: 0.15 + 0.8 * bokehRng(), s: 0.4 + 0.55 * bokehRng() });
+        ev.push({ t0: nextEv, x: 0.1 + 0.85 * bokehRng(), s: 0.42 + 0.58 * bokehRng() });
         nextEv += (ADVANCED.bokehEvery / 1000) * (0.7 + 0.6 * bokehRng());
       }
       if (ev.length > 5) ev.splice(0, ev.length - 5);
@@ -581,11 +581,10 @@
       ctx.globalAlpha = 1;
       ctx.drawImage(scene.bg, 0, 0, Wd, Hd);
 
-      // Soften tree slightly on narrow phones so polls remain crystal clear
-      const treeAlpha = Wd / dpr < 760 ? 0.35 : 0.94;
+      const treeAlpha = Wd / dpr < 720 ? 0.36 : 0.98;
 
       ctx.save();
-      ctx.globalAlpha = 0.45 * (PROPS.glow / 60) * treeAlpha;
+      ctx.globalAlpha = 0.5 * (PROPS.glow / 60) * treeAlpha;
       ctx.globalCompositeOperation = 'lighter';
       ctx.drawImage(scene.halo, 0, 0, scene.treeW, Hd);
       ctx.restore();
@@ -616,54 +615,51 @@
       drawSprites(false);
       ctx.globalAlpha = 1;
 
-      // Flowing petals drifting across 100% of the viewport width!
+      // Continuous snowfall of blossoms strictly FROM THE TOP across the entire screen!
       const uP = (Hd / 414) * (PROPS.scale / 100) * (ADVANCED.petalSize / 100);
       for (const p of parts) {
-        p.y += (0.025 + 0.095 * p.z) * (ADVANCED.fallSpeed / 100) * dts;
+        p.y += (0.032 + 0.115 * p.z) * (ADVANCED.fallSpeed / 100) * dts;
         p.x += (ADVANCED.drift / 1000) * (0.4 + p.z) * dts;
         p.spin += p.spinV * dts;
-        if (p.y > 1.06 || p.x > 1.06) {
-          if (liveRng() < 0.55) {
-            p.x = liveRng() * 0.25;
-            p.y = -0.04 + liveRng() * 0.65;
-          } else {
-            p.x = liveRng() * 0.95;
-            p.y = -0.05 - liveRng() * 0.04;
-          }
+        if (p.y > 1.07) {
+          p.y = -0.04 - liveRng() * 0.1;
+          p.x = liveRng();
         }
-        if (p.x < -0.05) p.x += 1.1;
-        const wx = Math.sin(p.wob * t + p.ph) * (0.004 + 0.009 * p.z) * Wd;
+        if (p.x > 1.06) p.x -= 1.12;
+        if (p.x < -0.06) p.x += 1.12;
+
+        const wx = Math.sin(p.wob * t + p.ph) * (0.006 + 0.011 * p.z) * Wd;
         const X = p.x * Wd + wx;
         const Y = p.y * Hd;
-        const r = (0.75 + 2.35 * Math.pow(p.z, 1.45)) * uP;
+        const r = (0.8 + 2.4 * Math.pow(p.z, 1.45)) * uP;
         const face = Math.abs(Math.cos(p.spin));
-        const ang = p.rot + 0.5 * Math.sin(p.wob * t + p.ph);
+        const ang = p.rot + 0.55 * Math.sin(p.wob * t + p.ph);
         ctx.fillStyle = petalCols[p.ci];
         if (p.z > 0.72) {
-          ctx.globalAlpha = p.a * 0.16;
+          ctx.globalAlpha = p.a * 0.18;
           ctx.beginPath();
           ctx.ellipse(X, Y, r * 1.9, Math.max(0.6 * r, 1.4 * r * face), ang, 0, TAU);
           ctx.fill();
         }
-        ctx.globalAlpha = p.a * (0.52 + 0.48 * face);
+        ctx.globalAlpha = p.a * (0.54 + 0.46 * face);
         ctx.beginPath();
-        ctx.ellipse(X, Y, r, Math.max(0.35 * r, 0.82 * r * face), ang, 0, TAU);
+        ctx.ellipse(X, Y, r, Math.max(0.35 * r, 0.85 * r * face), ang, 0, TAU);
         ctx.fill();
       }
       ctx.globalAlpha = 1;
 
-      // Subtle near-lens drifting bokeh petals across the full screen
+      // Soft near-lens bokeh falling from the top
       if (!reduced) {
         const pink = mix(blossom, [255, 255, 255], 0.35);
         ctx.globalCompositeOperation = 'lighter';
         for (const e of ev) {
           const age = t - e.t0;
-          const life = 0.28 + 0.12 * e.s;
+          const life = 0.32 + 0.14 * e.s;
           if (age < 0 || age > life) continue;
           const a = Math.pow(Math.sin(Math.PI * (age / life)), 0.8) * (ADVANCED.bokehOpacity / 100);
-          const r = (ADVANCED.bokehSize / 100) * Math.min(Wd, Hd) * 0.48 * e.s;
-          const x = e.x * Wd + 0.28 * Wd * age;
-          const y = -r + 1.8 * Hd * age;
+          const r = (ADVANCED.bokehSize / 100) * Math.min(Wd, Hd) * 0.5 * e.s;
+          const x = e.x * Wd + 0.08 * Wd * age;
+          const y = -r + 2.3 * Hd * age;
           ctx.setTransform(1.15, 0, 0, 0.9, x, y);
           const gr = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
           gr.addColorStop(0, `rgba(255,250,252,${a})`);
