@@ -1,26 +1,42 @@
 -- ============================================================================
--- ClassPoll — Multi-Classroom MVP (Supabase PostgreSQL Schema & Seed)
+-- ClassPoll — COMPLETE CLEAN REBUILD SQL (Supabase PostgreSQL)
 -- Paste into: Supabase Dashboard -> SQL Editor -> New query -> Run
 --
--- What this does:
---   1. Creates classrooms, class_users, polls, poll_options, poll_responses, sessions
---      with strict Row Level Security (service_role only).
---   2. Resets tables to clean slate (0 polls, 0 responses, 0 sessions).
---   3. Creates default approved classroom: "AIML 2025-2029".
---   4. Loads all 62 named students (927625BAM001 – 927625BAM401) + ELANKEERTHANA admin
---      inside "AIML 2025-2029".
---   5. Sets SURYA V M (927625BAM057 / BAM057) as Super Admin (is_super_admin = true)
---      who approves or rejects new classroom requests.
---   6. Every new login shows the mandatory "Change your password" popup (30-day session).
+-- WARNING: This DROPS all existing ClassPoll tables and recreates everything
+--          from scratch with ZERO polls, ZERO responses, and ZERO sessions.
+--
+-- What this creates:
+--   - Tables: classrooms, class_users, polls, poll_options, poll_responses, sessions
+--   - Strict RLS enabled on every table (service_role only)
+--   - Atomic RPC: submit_poll_response(p_poll_id, p_user_id, p_option_ids)
+--   - Default classroom: "AIML 2025-2029" (section: BAM, approved)
+--   - All 62 named students (927625BAM001 – 927625BAM401)
+--   - 2 Admins:
+--       * SURYA V M (927625BAM057 / BAM057) -> Super Admin (approves new classrooms)
+--       * ELANKEERTHANA -> Admin (not counted in 62-student poll total)
+--   - must_change_password = true (popup prompts new password on first login)
 -- ============================================================================
 
 create extension if not exists pgcrypto;
 
 -- ----------------------------------------------------------------------------
--- 1. Tables
+-- 1. DROP ALL EXISTING TABLES & FUNCTIONS (clean slate)
 -- ----------------------------------------------------------------------------
 
-create table if not exists public.classrooms (
+drop function if exists public.submit_poll_response(text, text, text[]);
+
+drop table if exists public.poll_responses cascade;
+drop table if exists public.poll_options cascade;
+drop table if exists public.polls cascade;
+drop table if exists public.sessions cascade;
+drop table if exists public.class_users cascade;
+drop table if exists public.classrooms cascade;
+
+-- ----------------------------------------------------------------------------
+-- 2. CREATE TABLES
+-- ----------------------------------------------------------------------------
+
+create table public.classrooms (
   id text primary key,
   name text not null,
   section text not null default '',
@@ -34,9 +50,9 @@ create table if not exists public.classrooms (
   updated_at timestamptz not null default now()
 );
 
-create index if not exists idx_classrooms_status on public.classrooms (status);
+create index idx_classrooms_status on public.classrooms (status);
 
-create table if not exists public.class_users (
+create table public.class_users (
   id text primary key,
   classroom_id text not null references public.classrooms(id) on delete cascade,
   reg_no text not null unique,
@@ -52,11 +68,11 @@ create table if not exists public.class_users (
   updated_at timestamptz not null default now()
 );
 
-create index if not exists idx_class_users_classroom_id on public.class_users (classroom_id);
-create index if not exists idx_class_users_reg_no on public.class_users (reg_no);
-create index if not exists idx_class_users_aliases on public.class_users using gin (aliases);
+create index idx_class_users_classroom_id on public.class_users (classroom_id);
+create index idx_class_users_reg_no on public.class_users (reg_no);
+create index idx_class_users_aliases on public.class_users using gin (aliases);
 
-create table if not exists public.polls (
+create table public.polls (
   id text primary key,
   classroom_id text not null references public.classrooms(id) on delete cascade,
   title text not null,
@@ -69,9 +85,9 @@ create table if not exists public.polls (
   updated_at timestamptz not null default now()
 );
 
-create index if not exists idx_polls_classroom_id on public.polls (classroom_id);
+create index idx_polls_classroom_id on public.polls (classroom_id);
 
-create table if not exists public.poll_options (
+create table public.poll_options (
   id text primary key,
   poll_id text not null references public.polls(id) on delete cascade,
   label text not null,
@@ -79,9 +95,9 @@ create table if not exists public.poll_options (
   sort_order integer not null default 0
 );
 
-create index if not exists idx_poll_options_poll_id on public.poll_options (poll_id, sort_order);
+create index idx_poll_options_poll_id on public.poll_options (poll_id, sort_order);
 
-create table if not exists public.poll_responses (
+create table public.poll_responses (
   id uuid primary key default gen_random_uuid(),
   poll_id text not null references public.polls(id) on delete cascade,
   user_id text not null references public.class_users(id) on delete cascade,
@@ -91,21 +107,21 @@ create table if not exists public.poll_responses (
   unique (poll_id, user_id)
 );
 
-create index if not exists idx_poll_responses_poll_id on public.poll_responses (poll_id);
-create index if not exists idx_poll_responses_user_id on public.poll_responses (user_id);
+create index idx_poll_responses_poll_id on public.poll_responses (poll_id);
+create index idx_poll_responses_user_id on public.poll_responses (user_id);
 
-create table if not exists public.sessions (
+create table public.sessions (
   token_hash text primary key,
   user_id text not null references public.class_users(id) on delete cascade,
   created_at timestamptz not null default now(),
   expires_at timestamptz not null
 );
 
-create index if not exists idx_sessions_user_id on public.sessions (user_id);
-create index if not exists idx_sessions_expires_at on public.sessions (expires_at);
+create index idx_sessions_user_id on public.sessions (user_id);
+create index idx_sessions_expires_at on public.sessions (expires_at);
 
 -- ----------------------------------------------------------------------------
--- 2. Row Level Security (strictly locked down; service_role only)
+-- 3. ROW LEVEL SECURITY (strictly locked down; service_role only)
 -- ----------------------------------------------------------------------------
 
 alter table public.classrooms enable row level security;
@@ -123,10 +139,10 @@ revoke all on table public.poll_responses from anon, authenticated;
 revoke all on table public.sessions from anon, authenticated;
 
 -- ----------------------------------------------------------------------------
--- 3. Atomic Response Submission RPC (classroom-scoped & row-locked)
+-- 4. ATOMIC RESPONSE SUBMISSION RPC (classroom-scoped & row-locked)
 -- ----------------------------------------------------------------------------
 
-create or replace function public.submit_poll_response(
+create function public.submit_poll_response(
   p_poll_id text,
   p_user_id text,
   p_option_ids text[]
@@ -233,10 +249,8 @@ revoke all on function public.submit_poll_response(text, text, text[]) from publ
 grant execute on function public.submit_poll_response(text, text, text[]) to service_role;
 
 -- ----------------------------------------------------------------------------
--- 4. CLEAN RESET — Ensure clean slate with default classroom "AIML 2025-2029"
+-- 5. SEED DEFAULT CLASSROOM: "AIML 2025-2029"
 -- ----------------------------------------------------------------------------
-
-truncate table public.poll_responses, public.poll_options, public.polls, public.sessions, public.class_users, public.classrooms restart identity cascade;
 
 insert into public.classrooms (id, name, section, code, status, requested_by_name, requested_by_reg_no, approved_by, approved_at)
 values (
@@ -252,8 +266,7 @@ values (
 );
 
 -- ----------------------------------------------------------------------------
--- 5. Seed Exact 62 Named Students + ELANKEERTHANA inside "AIML 2025-2029"
---    SURYA V M (927625BAM057 / BAM057) has is_super_admin = true.
+-- 6. SEED ALL 62 NAMED STUDENTS + ELANKEERTHANA ADMIN
 -- ----------------------------------------------------------------------------
 
 insert into public.class_users (id, classroom_id, reg_no, aliases, name, role, is_super_admin, in_roster, active, password_hash, must_change_password)
@@ -322,10 +335,16 @@ values
   ('usr_927625bam401', 'cls_aiml_2025_2029', '927625BAM401', '{}', 'SHAHUL HAMEED', 'student', false, true, true, null, true),
   ('usr_admin_elankeerthana', 'cls_aiml_2025_2029', 'ELANKEERTHANA', '{}', 'ELANKEERTHANA', 'admin', false, false, true, null, true);
 
--- Verification: 1 classroom, 62 roster students, 2 admins, 1 super admin (SURYA V M), 0 polls
+-- ----------------------------------------------------------------------------
+-- 7. VERIFICATION SUMMARY
+--    Expected: 1 classroom | 62 roster students | 2 admins | 1 super admin | 63 accounts | 0 polls | 0 responses
+-- ----------------------------------------------------------------------------
+
 select
   (select count(*) from public.classrooms) as total_classrooms,
   (select count(*) from public.class_users where classroom_id = 'cls_aiml_2025_2029' and in_roster = true and active = true) as aiml_roster_students,
+  (select count(*) from public.class_users where role = 'admin' and active = true) as total_admins,
   (select count(*) from public.class_users where is_super_admin = true) as super_admins,
   (select count(*) from public.class_users) as total_accounts,
-  (select count(*) from public.polls) as total_polls;
+  (select count(*) from public.polls) as total_polls,
+  (select count(*) from public.poll_responses) as total_responses;
