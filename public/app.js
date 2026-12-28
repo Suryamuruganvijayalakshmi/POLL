@@ -380,7 +380,7 @@
               <p class="brand-subtitle">2025 BAM · Classroom Polls &amp; Sign-ups</p>
             </div>
           </div>
-          <p class="auth-intro">Sign in to view polls. Sessions stay active for <strong>30 days</strong>.</p>
+          <p class="auth-intro">Sign in to view polls.</p>
 
           <form id="login-form" novalidate>
             <div class="field">
@@ -389,28 +389,11 @@
             </div>
             <div class="field">
               <label for="login-password">Password</label>
-              <input id="login-password" class="input" type="password" autocomplete="current-password" placeholder="Register Number (or your password)" required />
-              <p class="field-hint">First-time login: use your Register Number (or admin password). A popup will ask you to set your new password right after signing in.</p>
+              <input id="login-password" class="input" type="password" autocomplete="current-password" placeholder="Enter your password" required />
             </div>
             ${state.authError ? `<div class="alert alert-error" role="alert">${esc(state.authError)}</div>` : ''}
             <button type="submit" class="btn btn-primary btn-block" id="login-submit-btn">Sign in</button>
           </form>
-
-          <div class="demo-box">
-            <p class="demo-box-title">Quick Guide</p>
-            <div class="demo-account">
-              <div class="demo-account-info">
-                <strong>Students</strong>
-                <span>First login: Register Number as ID &amp; password</span>
-              </div>
-            </div>
-            <div class="demo-account">
-              <div class="demo-account-info">
-                <strong>Admins</strong>
-                <span>BAM057 · ELANKEERTHANA</span>
-              </div>
-            </div>
-          </div>
 
           <button type="button" class="btn btn-soft btn-block mt-10" id="open-create-cls-btn">+ Create a new classroom</button>
         </div>

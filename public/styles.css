@@ -46,11 +46,23 @@ body {
   margin: 0;
   padding: 0;
   font-family: var(--font);
-  background: var(--bg);
+  background: #0d0914;
   color: var(--text);
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   overflow-x: hidden;
+  min-height: 100vh;
+}
+
+.app-root {
+  position: relative;
+  z-index: 1;
+  min-height: 100vh;
+}
+
+.preview-banner {
+  position: relative;
+  z-index: 80;
 }
 
 .hidden {
@@ -498,11 +510,11 @@ a {
 }
 
 .auth-privacy-note {
-  margin-top: 18px;
+  margin-top: 16px;
   max-width: 440px;
   text-align: center;
   font-size: 12.5px;
-  color: var(--text-muted);
+  color: rgba(237, 230, 234, 0.72);
 }
 
 /* App Shell */
@@ -667,12 +679,13 @@ a {
   font-size: 22px;
   font-weight: 700;
   letter-spacing: -0.02em;
+  color: #f8fafc;
 }
 
 .page-subtitle {
   margin: 3px 0 0;
   font-size: 14px;
-  color: var(--text-secondary);
+  color: rgba(226, 232, 240, 0.82);
 }
 
 .toolbar {
@@ -702,8 +715,8 @@ a {
 }
 
 .chip.active {
-  background: var(--text);
-  border-color: var(--text);
+  background: var(--primary);
+  border-color: var(--primary);
   color: #fff;
 }
 
@@ -1198,7 +1211,7 @@ a {
   gap: 5px;
   border: none;
   background: transparent;
-  color: var(--text-secondary);
+  color: #e2e8f0;
   font-size: 14px;
   font-weight: 600;
   padding: 6px 0;
@@ -1206,7 +1219,7 @@ a {
 }
 
 .back-link:hover {
-  color: var(--primary);
+  color: #c4b5fd;
 }
 
 .result-banner {
@@ -1346,17 +1359,16 @@ a {
   text-transform: uppercase;
 }
 
-/* Compact Moonlit Petals Side Widget (never overrides or blocks polls!) */
-.moonlit-widget {
-  position: relative;
-  width: min(calc(100% - 32px), 340px);
-  height: 112px;
-  margin: 0 auto 96px;
-  border-radius: 16px;
+/* Full-site Moonlit Petals ambient backdrop (tree on left, petals everywhere, never blocks clicks) */
+.moonlit-backdrop {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: 0;
+  pointer-events: none;
   overflow: hidden;
-  background: #09070d;
-  border: 1px solid rgba(207, 160, 255, 0.25);
-  box-shadow: 0 10px 26px -10px rgba(9, 7, 13, 0.4);
+  background: #0d0914;
 }
 
 .moonlit-canvas {
@@ -1367,113 +1379,28 @@ a {
   display: block;
 }
 
-.moonlit-overlay {
-  position: absolute;
-  top: 10px;
-  left: 10px;
-  right: 10px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  pointer-events: none;
+.auth-card {
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 22px 54px -14px rgba(0, 0, 0, 0.55);
 }
 
-.moonlit-tag {
-  padding: 3px 8px;
-  border-radius: 999px;
-  background: rgba(9, 7, 13, 0.55);
-  border: 1px solid rgba(237, 230, 234, 0.18);
-  color: #ede6ea;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  backdrop-filter: blur(6px);
+.card,
+.kpi-card,
+.chart-card,
+.split-list-card,
+.empty-state {
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(8px);
 }
 
-.moonlit-toggle {
-  pointer-events: auto;
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  border: 1px solid rgba(237, 230, 234, 0.22);
-  background: rgba(9, 7, 13, 0.58);
-  color: #ede6ea;
-  font-size: 15px;
-  line-height: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
+.topbar {
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(12px);
 }
 
-.moonlit-toggle:hover {
-  background: rgba(207, 160, 255, 0.28);
-}
-
-.moonlit-caption {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  padding: 20px 12px 11px;
-  background: linear-gradient(to top, rgba(9, 7, 13, 0.85), rgba(9, 7, 13, 0));
-  color: #ede6ea;
-  pointer-events: none;
-  line-height: 1.25;
-}
-
-.moonlit-caption strong {
-  display: block;
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.moonlit-caption span {
-  font-size: 11px;
-  color: rgba(237, 230, 234, 0.72);
-}
-
-.moonlit-restore {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  position: fixed;
-  left: 16px;
-  bottom: 78px;
-  padding: 7px 12px;
-  border-radius: 999px;
-  border: 1px solid rgba(207, 160, 255, 0.35);
-  background: #140f1c;
-  color: #ede6ea;
-  font-size: 12px;
-  font-weight: 600;
-  box-shadow: var(--shadow-sm);
-  z-index: 30;
-}
-
-@media (min-width: 1180px) {
-  .moonlit-widget {
-    position: fixed;
-    left: 20px;
-    top: 96px;
-    width: 210px;
-    height: 300px;
-    margin: 0;
-    border-radius: 18px;
-    z-index: 30;
-  }
-
-  .moonlit-restore {
-    bottom: 18px;
-  }
-}
-
-/* Gently ensure polls never slide under the left panel on medium laptops */
-@media (min-width: 1180px) and (max-width: 1399px) {
-  body.moonlit-visible .main-content {
-    margin-left: 250px;
-    margin-right: auto;
-  }
+.boot-screen {
+  color: rgba(237, 230, 234, 0.85);
 }
 
 /* In-site Charts Grid (Donut + Bar Graph) */

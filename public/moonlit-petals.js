@@ -1,50 +1,47 @@
 /*
- * Moonlit Petals — Compact side accent widget for ClassPoll (2025 BAM)
- * Faithfully adapted from components/originkit/ui/moonlit-petals.tsx
- * (Originkit NightSceneBacklit procedural canvas/WebGL animation).
- * Zero external dependencies and strict-CSP compatible.
+ * Moonlit Petals — Full-site ambient background layer for ClassPoll (2025 BAM)
+ * Adapted from components/originkit/ui/moonlit-petals.tsx.
+ *
+ * - Tree sits strictly along the LEFT edge so the center polls/cards stay clear.
+ * - Falling petals and soft bokeh drift smoothly across 100% of the viewport.
+ * - pointer-events: none ensures it never blocks or disturbs any button or form.
  */
 (function () {
   'use strict';
 
   const ADVANCED = {
     seed: 7,
-    flowers: 4200,
-    flowerSize: 6.5,
+    flowers: 6800,
+    flowerSize: 6.2,
     clumpSize: 11,
-    twigs: 22,
-    crownReach: 105,
+    twigs: 24,
+    crownReach: 72, // Keeps the tree strictly along the left side without disturbing the center
     branchColor: '#3E3539',
     highlight: 105,
-    dofBlur: 2.5,
+    dofBlur: 2.8,
     petalColor: '#EDE6EA',
     petalSize: 105,
-    fallSpeed: 95,
+    fallSpeed: 72,
     nearShare: 18,
-    drift: -5,
+    drift: 38, // Gentle rightward breeze so petals flow across the entire site!
     wobble: 100,
-    swayAmp: 9,
-    swayPeriod: 3200,
+    swayAmp: 8,
+    swayPeriod: 3600,
     bokehFirst: 1800,
-    bokehEvery: 5200,
-    bokehSize: 9,
-    bokehOpacity: 80,
+    bokehEvery: 5400,
+    bokehSize: 6.5,
+    bokehOpacity: 55,
     haloSize: 100,
-    hazeColor: '#2F2A2C',
-    hazeOpacity: 42,
-    grain: 5,
-    vignette: 32,
-    hover: 55
+    hazeColor: '#352645',
+    hazeOpacity: 48
   };
 
   const PROPS = {
-    background: '#09070D',
+    background: '#0D0914',
     blossomColor: '#CFA0FF',
-    speed: 95,
-    petals: 75,
-    wind: 32,
-    scale: 105,
-    direction: 'left',
+    speed: 85,
+    petals: 95,
+    scale: 98,
     glow: 58
   };
 
@@ -116,18 +113,18 @@
   }
 
   const LIMBS = [
-    [-20, 10, 200, -30, 430, 60, 5],
-    [-20, 60, 230, 40, 470, 185, 6],
-    [60, -20, 250, 20, 370, 140, 4],
-    [-20, 130, 190, 140, 425, 285, 5],
-    [-20, 205, 150, 235, 335, 385, 5],
-    [-15, 280, 90, 320, 210, 430, 4],
-    [-20, 350, 60, 380, 120, 440, 3]
+    [-20, 10, 175, -24, 380, 52, 5],
+    [-20, 60, 200, 38, 410, 170, 6],
+    [55, -20, 215, 22, 330, 130, 4],
+    [-20, 130, 165, 138, 360, 275, 5],
+    [-20, 205, 135, 232, 285, 375, 5],
+    [-15, 280, 82, 320, 185, 430, 4],
+    [-20, 350, 54, 380, 110, 440, 3]
   ];
 
   const EDGE = [
-    [-20, 390], [0, 395], [40, 420], [110, 440], [185, 475], [230, 455],
-    [270, 430], [330, 400], [390, 352], [414, 320], [440, 300]
+    [-20, 340], [0, 350], [40, 375], [110, 390], [185, 415], [230, 385],
+    [270, 355], [330, 325], [390, 290], [414, 260], [440, 240]
   ];
 
   function edgeX(y) {
@@ -140,7 +137,7 @@
     return EDGE[EDGE.length - 1][1];
   }
 
-  const isBlur = (x, y) => (x < 160 && y > 255) || (x < 35 && y > 140);
+  const isBlur = (x, y) => (x < 130 && y > 255) || (x < 30 && y > 140);
 
   function mk(w, h) {
     const c = document.createElement('canvas');
@@ -158,7 +155,7 @@
     const clipLine = (pts) => {
       const out = [];
       for (const p of pts) {
-        if (p.x > ex(p.y) + 25 || p.y > bottom + 16) break;
+        if (p.x > ex(p.y) + 22 || p.y > bottom + 16) break;
         out.push(p);
       }
       return out;
@@ -186,9 +183,7 @@
       }
     };
 
-    const limbs = LIMBS.slice();
-    for (let y0 = 425; y0 < bottom; y0 += 75) limbs.push([-20, y0, 60, y0 + 30, 140, y0 + 90, 3]);
-    limbs.forEach((Ld) => {
+    LIMBS.forEach((Ld) => {
       const [x0, y0, cx, cy, x2, y2, w] = Ld;
       const A = { x: x0, y: y0 };
       const C = { x: cx * R, y: cy };
@@ -200,7 +195,7 @@
       for (let j = 0; j < 7; j++) {
         const t = 0.15 + (0.8 * (j + rng())) / 7;
         const q = quad(A, C, B, t);
-        grow(q.x, q.y, quadAngle(A, C, B, t) + (j % 2 ? 0.5 : -0.4), 45 + rng() * 55, w * 0.4, 2);
+        grow(q.x, q.y, quadAngle(A, C, B, t) + (j % 2 ? 0.5 : -0.4), 40 + rng() * 48, w * 0.4, 2);
       }
     });
 
@@ -208,9 +203,9 @@
       const e = ex(y);
       if (x > e) return 0;
       let d = 1;
-      const cv = ((x - 235 * R) / (80 * R)) ** 2 + ((y - 200) / 68) ** 2;
-      if (cv < 1) d *= 0.05 + 0.6 * cv * cv;
-      if (y > 235 && x > 165 * R) d *= 0.12;
+      const cv = ((x - 205 * R) / (70 * R)) ** 2 + ((y - 200) / 68) ** 2;
+      if (cv < 1) d *= 0.08 + 0.6 * cv * cv;
+      if (y > 235 && x > 145 * R) d *= 0.14;
       if (y > bottom - 29) d *= 0.5;
       d *= clamp(0.35 + 1.1 * vnoise(x / 38, y / 38, seed), 0, 1.2);
       return clamp01(d);
@@ -218,9 +213,9 @@
 
     const light = (fx, fy, cx, cy, r) => {
       const e = ex(fy);
-      let L = 0.28 + 0.55 * (fx / (470 * R)) - 0.35 * Math.min(1.1, Math.max(0, (fy - 170) / 240));
+      let L = 0.3 + 0.55 * (fx / (420 * R)) - 0.3 * Math.min(1.1, Math.max(0, (fy - 170) / 240));
       L += (0.25 * (fx - cx - (fy - cy))) / (2 * r + 1);
-      L += 0.15 * smooth(e - 70, e, fx);
+      L += 0.16 * smooth(e - 65, e, fx);
       L += (rng() - 0.5) * 0.2;
       if (isBlur(fx, fy)) L -= 0.08;
       return clamp01(L);
@@ -230,9 +225,9 @@
     const coreBlur = [];
     const groups = [];
     const lobeMap = new Map();
-    const K = Math.max(20, Math.round((total / 13) * (bottom / 414)));
+    const K = Math.max(20, Math.round(total / 13));
     let made = 0;
-    const xMax = ex(185) + 20;
+    const xMax = ex(185) + 18;
 
     for (let tries = 0; tries < K * 30 && made < K; tries++) {
       const x = -12 + rng() * xMax;
@@ -242,12 +237,12 @@
       const r = clumpSize * (0.6 + 0.6 * rng());
       const n = Math.max(3, Math.round(13 * (r / clumpSize) ** 2));
       let lobe = null;
-      if (x > ex(y) - 55 && y > 15 && y < 250) {
+      if (x > ex(y) - 52 && y > 15 && y < 250) {
         const key = Math.floor(y / 40);
         lobe = lobeMap.get(key) || null;
         if (!lobe) {
           const yc = key * 40 + 20;
-          lobe = { pts: [], flowers: [], anchor: { x: ex(yc) - 120, y: yc }, tip: { x: ex(yc), y: yc }, back: false, blur: false };
+          lobe = { pts: [], flowers: [], anchor: { x: ex(yc) - 105, y: yc }, tip: { x: ex(yc), y: yc }, back: false };
           lobeMap.set(key, lobe);
           groups.push(lobe);
         }
@@ -257,7 +252,7 @@
         const dd = Math.sqrt(rng()) * r;
         const fx = x + Math.cos(a) * dd;
         const fy = y + Math.sin(a) * dd * 0.85;
-        if (fx > ex(fy) + 6 || fy < -12 || fy > bottom + 12 || fx < -12) continue;
+        if (fx > ex(fy) + 5 || fy < -12 || fy > bottom + 12 || fx < -12) continue;
         const f = { x: fx, y: fy, r: fs * 0.5 * (0.65 + rng() * 0.65), L: light(fx, fy, x, y, r), rot: rng() * TAU };
         if (lobe) lobe.flowers.push(f);
         else if (isBlur(fx, fy)) coreBlur.push(f);
@@ -266,10 +261,10 @@
     }
 
     for (let i = 0; i < sprays; i++) {
-      const xr = 195 + 265 * ((i + rng()) / Math.max(1, sprays));
+      const xr = 175 + 225 * ((i + rng()) / Math.max(1, sprays));
       let x = xr * R;
-      let y = 135 + 0.18 * (xr - 195) + rng() * 45;
-      const len = (60 + rng() * 130) * (xr < 330 ? 1 : 0.7);
+      let y = 135 + 0.18 * (xr - 175) + rng() * 45;
+      const len = (60 + rng() * 125) * (xr < 290 ? 1 : 0.72);
       let a = Math.PI / 2 + (rng() - 0.5) * 0.5;
       const pts = [{ x, y }];
       const flowers = [];
@@ -289,7 +284,7 @@
           const fr = last ? 7 + rng() * 3 : 4 + rng() * 4;
           const ox = x + (rng() - 0.5) * 8;
           const oy = y;
-          if (ox > ex(oy) + 28) continue;
+          if (ox > ex(oy) + 22) continue;
           const n = Math.round(fr * fr * 0.18) + 3;
           for (let k = 0; k < n; k++) {
             const aa = rng() * TAU;
@@ -306,16 +301,19 @@
           }
         }
       }
-      if (flowers.length) groups.push({ pts, flowers, anchor: pts[0], tip: pts[pts.length - 1], back: rng() < 0.3, blur: false });
+      if (flowers.length) groups.push({ pts, flowers, anchor: pts[0], tip: pts[pts.length - 1], back: rng() < 0.3 });
     }
     return { branches, groups, core, coreBlur };
   }
 
   function bakeScene(Wd, Hd, geo) {
+    // Keep the tree confined cleanly to the left side regardless of ultrawide/laptop aspect
     const u = (Hd / 414) * (PROPS.scale / 100);
-    const stretch = clamp(Wd / Hd / 1.778, 0.72, 1.25);
-    const sx = u * stretch;
+    const maxTreeW = Math.min(Wd * 0.34, Hd * 0.72);
+    const baseTreeW = 415 * (ADVANCED.crownReach / 100) * u;
+    const sx = baseTreeW > maxTreeW ? u * (maxTreeW / baseTreeW) : u;
     const sy = u;
+
     const blossom = parseColor(PROPS.blossomColor, [207, 160, 255]);
     const white = [255, 255, 255];
     const hl = ADVANCED.highlight / 100;
@@ -327,7 +325,7 @@
 
     for (let i = 0; i <= 64; i++) {
       const L = i / 64;
-      const b = Math.min(1.3, 0.32 + 0.98 * Math.pow(L, 1.1) * hl);
+      const b = Math.min(1.3, 0.34 + 0.96 * Math.pow(L, 1.1) * hl);
       const c = b <= 1 ? [blossom[0] * b, blossom[1] * b, blossom[2] * b] : mix(blossom, white, Math.min(0.3, b - 1));
       pal.push(rgbStr(c));
       dark.push(rgbStr(mix(c, [20, 10, 18], 0.45)));
@@ -371,7 +369,7 @@
           g.fill();
           g.strokeStyle = dark[ci];
           g.lineWidth = Math.max(0.45 / res, R * 0.07);
-          g.globalAlpha = 0.5;
+          g.globalAlpha = 0.48;
           g.stroke();
           g.globalAlpha = 0.4 * f.L;
           g.fillStyle = lite[ci];
@@ -392,7 +390,7 @@
           g.restore();
         }
         if (f.L > 0.78) {
-          g.globalAlpha = 0.32 * smooth(0.78, 1, f.L);
+          g.globalAlpha = 0.3 * smooth(0.78, 1, f.L);
           g.fillStyle = peak;
           g.beginPath();
           g.arc(X + R * 0.2, Y - R * 0.2, R * 0.4, 0, TAU);
@@ -414,13 +412,16 @@
       }
     };
 
-    const core = mk(Wd, Hd);
+    // Tree canvases only cover the left side strip for blazing performance!
+    const treeW = Math.min(Wd, Math.ceil(maxTreeW + 80 * u));
+
+    const core = mk(treeW, Hd);
     const cg = core.getContext('2d');
     for (const l of geo.branches) strokeLine(cg, l.pts, l.w * u * 0.5, 0.6);
     drawFlowers(cg, geo.core);
 
     const fb = 1 / clamp(1 + ADVANCED.dofBlur * u * 0.5, 1, 12);
-    const coreBlur = mk(Wd * fb, Hd * fb);
+    const coreBlur = mk(treeW * fb, Hd * fb);
     const bg2 = coreBlur.getContext('2d');
     bg2.setTransform(fb, 0, 0, fb, 0, 0);
     drawFlowers(bg2, geo.coreBlur, fb);
@@ -445,13 +446,12 @@
       sprites.push({
         c, bx: x0, by: y0, bw: x1 - x0, bh: y1 - y0,
         ax, ay, tx, ty, len: Math.hypot(tx - ax, ty - ay),
-        back: gr.back, pf: 0.7 + srng() * 0.6, ph: srng() * TAU, ph2: srng() * TAU,
-        g: 0, gv: 0, th: 0
+        back: gr.back, pf: 0.7 + srng() * 0.6, ph: srng() * TAU, ph2: srng() * TAU, th: 0
       });
     }
 
     const hq = 0.25;
-    const hCan = mk(Wd * hq, Hd * hq);
+    const hCan = mk(treeW * hq, Hd * hq);
     const hg = hCan.getContext('2d');
     hg.setTransform(hq, 0, 0, hq, 0, 0);
     hg.fillStyle = peak;
@@ -459,135 +459,91 @@
     for (const gr of geo.groups) for (const f of gr.flowers) allF.push(f);
     for (const f of allF) {
       if (f.L < 0.78) continue;
-      hg.globalAlpha = 0.7 * ((f.L - 0.78) / 0.22);
+      hg.globalAlpha = 0.65 * ((f.L - 0.78) / 0.22);
       hg.beginPath();
-      hg.arc(f.x * sx, f.y * sy, f.r * u * 1.4, 0, TAU);
+      hg.arc(f.x * sx, f.y * sy, f.r * u * 1.5, 0, TAU);
       hg.fill();
     }
 
+    // Full-site twilight backdrop (deep plum-navy midnight glow on the left)
     const bg = mk(Wd / 2, Hd / 2);
     const b = bg.getContext('2d');
     b.setTransform(0.5, 0, 0, 0.5, 0, 0);
-    b.fillStyle = PROPS.background;
+    const lin = b.createLinearGradient(0, 0, Wd, Hd);
+    lin.addColorStop(0, '#130D1F');
+    lin.addColorStop(0.55, '#0E0A16');
+    lin.addColorStop(1, '#120E1D');
+    b.fillStyle = lin;
     b.fillRect(0, 0, Wd, Hd);
-    const fade = b.createLinearGradient(0, Hd * 0.65, 0, Hd);
-    fade.addColorStop(0, 'rgba(0,0,0,0)');
-    fade.addColorStop(1, 'rgba(0,0,0,0.45)');
-    b.fillStyle = fade;
-    b.fillRect(0, 0, Wd, Hd);
-    const haze = parseColor(ADVANCED.hazeColor, [47, 42, 44]);
-    const hz = b.createRadialGradient(410 * sx, 150 * sy, 0, 410 * sx, 150 * sy, 260 * u);
+
+    const haze = parseColor(ADVANCED.hazeColor, [53, 38, 69]);
+    const hz = b.createRadialGradient(treeW * 0.55, Hd * 0.28, 0, treeW * 0.55, Hd * 0.28, Math.max(Wd * 0.42, Hd * 0.65));
     hz.addColorStop(0, rgbStr(haze, ADVANCED.hazeOpacity / 100));
     hz.addColorStop(1, rgbStr(haze, 0));
     b.fillStyle = hz;
     b.fillRect(0, 0, Wd, Hd);
 
-    return { core, coreBlur, sprites, halo: hCan, bloom: hCan, bg };
+    return { treeW, core, coreBlur, sprites, halo: hCan, bg };
   }
 
-  function mountMoonlitWidget() {
-    const widget = document.createElement('aside');
-    widget.id = 'moonlit-widget';
-    widget.className = 'moonlit-widget';
-    widget.setAttribute('aria-label', 'Decorative Moonlit Petals animation');
-    widget.innerHTML = `
-      <canvas id="moonlit-canvas" class="moonlit-canvas"></canvas>
-      <div class="moonlit-overlay">
-        <span class="moonlit-tag">2025 BAM</span>
-        <button type="button" id="moonlit-toggle" class="moonlit-toggle" aria-label="Hide Moonlit Petals panel" title="Hide">×</button>
-      </div>
-      <div class="moonlit-caption">
-        <strong>Moonlit Petals</strong>
-        <span>ClassPoll Ambient</span>
-      </div>
-    `;
+  function mountMoonlitBackdrop() {
+    const layer = document.createElement('div');
+    layer.id = 'moonlit-backdrop';
+    layer.className = 'moonlit-backdrop';
+    layer.setAttribute('aria-hidden', 'true');
 
-    const showBtn = document.createElement('button');
-    showBtn.type = 'button';
-    showBtn.id = 'moonlit-restore';
-    showBtn.className = 'moonlit-restore hidden';
-    showBtn.textContent = 'Petals';
-    showBtn.setAttribute('aria-label', 'Show Moonlit Petals panel');
-
-    document.body.appendChild(widget);
-    document.body.appendChild(showBtn);
-
-    const canvas = document.getElementById('moonlit-canvas');
-    const toggleBtn = document.getElementById('moonlit-toggle');
-    let hidden = false;
-    try { hidden = localStorage.getItem('moonlit_hidden') === '1'; } catch { /* ignore */ }
-
-    const applyVisibility = () => {
-      widget.classList.toggle('hidden', hidden);
-      showBtn.classList.toggle('hidden', !hidden);
-      document.body.classList.toggle('moonlit-visible', !hidden);
-    };
-    applyVisibility();
-
-    toggleBtn.addEventListener('click', () => {
-      hidden = true;
-      try { localStorage.setItem('moonlit_hidden', '1'); } catch { /* ignore */ }
-      applyVisibility();
-    });
-    showBtn.addEventListener('click', () => {
-      hidden = false;
-      try { localStorage.setItem('moonlit_hidden', '0'); } catch { /* ignore */ }
-      applyVisibility();
-    });
+    const canvas = document.createElement('canvas');
+    canvas.id = 'moonlit-canvas';
+    canvas.className = 'moonlit-canvas';
+    layer.appendChild(canvas);
+    document.body.insertBefore(layer, document.body.firstChild);
 
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
     let Wd = 0, Hd = 0, dpr = 1;
     const resize = () => {
-      if (hidden || !widget.offsetWidth || !widget.offsetHeight) return;
-      dpr = Math.min(2, window.devicePixelRatio || 1);
-      Wd = Math.max(1, Math.round(widget.offsetWidth * dpr));
-      Hd = Math.max(1, Math.round(widget.offsetHeight * dpr));
+      dpr = Math.min(1.75, window.devicePixelRatio || 1);
+      Wd = Math.max(1, Math.round(window.innerWidth * dpr));
+      Hd = Math.max(1, Math.round(window.innerHeight * dpr));
       if (canvas.width !== Wd) canvas.width = Wd;
       if (canvas.height !== Hd) canvas.height = Hd;
     };
-
-    const ro = new ResizeObserver(resize);
-    ro.observe(widget);
+    window.addEventListener('resize', resize);
     resize();
 
     const mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
     const reduced = !!(mq && mq.matches);
 
-    const ptr = { x: 0, y: 0, inside: false, over: 0 };
-    widget.addEventListener('pointermove', (e) => {
-      const r = widget.getBoundingClientRect();
-      ptr.x = e.clientX - r.left;
-      ptr.y = e.clientY - r.top;
-      ptr.inside = true;
-    });
-    widget.addEventListener('pointerleave', () => { ptr.inside = false; });
-
-    const spawnX = (r) => (r() < 0.25 ? 0.15 + 0.45 * r() : 0.45 + 0.55 * ((r() + r()) / 2));
     const blossom = parseColor(PROPS.blossomColor, [207, 160, 255]);
     const pc = parseColor(ADVANCED.petalColor, [237, 230, 234]);
     const petalCols = [];
     for (let i = 0; i < 8; i++) petalCols.push(rgbStr(mix(pc, blossom, (i / 7) * 0.6)));
 
+    // Spawn petals flowing from the left tree across the ENTIRE viewport!
     const pr = mulberry32(ADVANCED.seed + 5);
     const liveRng = mulberry32(ADVANCED.seed + 17);
     const parts = [];
     for (let i = 0; i < PROPS.petals; i++) {
       const z = Math.pow(pr(), Math.log(0.7) / Math.log(1 - ADVANCED.nearShare / 100));
       parts.push({
-        x: spawnX(pr), y: -0.04 + pr() * 1.08, z,
-        ph: pr() * TAU, wob: TAU / (1 + pr()), spin: pr() * TAU,
-        spinV: 1.5 + pr() * 2.5, rot: pr() * TAU,
-        ci: Math.floor(pr() * 8), a: clamp(0.45 + 0.55 * z + (pr() - 0.5) * 0.2, 0.3, 1),
-        ox: 0, oy: 0
+        x: pr(),
+        y: -0.05 + pr() * 1.1,
+        z,
+        ph: pr() * TAU,
+        wob: TAU / (1.2 + pr()),
+        spin: pr() * TAU,
+        spinV: 1.2 + pr() * 2.2,
+        rot: pr() * TAU,
+        ci: Math.floor(pr() * 8),
+        a: clamp(0.4 + 0.55 * z + (pr() - 0.5) * 0.18, 0.25, 0.92)
       });
     }
     parts.sort((a, b) => a.z - b.z);
 
     const bokehRng = mulberry32(ADVANCED.seed + 23);
-    const ev = [{ t0: 0.4, x: 0.78, s: 0.28 }, { t0: 1.8, x: 0.32, s: 0.9 }];
-    let nextEv = 5.2;
+    const ev = [{ t0: 0.5, x: 0.68, s: 0.45 }, { t0: 2.1, x: 0.85, s: 0.8 }];
+    let nextEv = 5.4;
 
     let geo = null;
     let scene = null;
@@ -599,7 +555,7 @@
       requestAnimationFrame(frame);
       const dt = last < 0 ? 0 : Math.min((now - last) / 1000, 0.05);
       last = now;
-      if (hidden || Wd < 2 || Hd < 2) return;
+      if (Wd < 2 || Hd < 2) return;
 
       const spd = reduced ? 0 : PROPS.speed / 50;
       const dts = dt * spd;
@@ -615,50 +571,32 @@
       }
 
       while (nextEv < t + 1) {
-        ev.push({ t0: nextEv, x: 0.2 + 0.65 * bokehRng(), s: 0.45 + 0.55 * bokehRng() });
+        ev.push({ t0: nextEv, x: 0.15 + 0.8 * bokehRng(), s: 0.4 + 0.55 * bokehRng() });
         nextEv += (ADVANCED.bokehEvery / 1000) * (0.7 + 0.6 * bokehRng());
       }
       if (ev.length > 5) ev.splice(0, ev.length - 5);
-
-      ptr.over += ((ptr.inside ? 1 : 0) - ptr.over) * (1 - Math.exp(-dt * 4));
-      const pAmt = ptr.over * (ADVANCED.hover / 50);
-      const pxd = ptr.x * dpr;
-      const pyd = ptr.y * dpr;
 
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.globalCompositeOperation = 'source-over';
       ctx.globalAlpha = 1;
       ctx.drawImage(scene.bg, 0, 0, Wd, Hd);
 
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = 0.45 * (PROPS.glow / 60);
-      ctx.drawImage(scene.halo, 0, 0, Wd, Hd);
-      ctx.globalAlpha = 1;
-      ctx.globalCompositeOperation = 'source-over';
+      // Soften tree slightly on narrow phones so polls remain crystal clear
+      const treeAlpha = Wd / dpr < 760 ? 0.35 : 0.94;
 
-      const swayA = (ADVANCED.swayAmp / 1000) * Wd;
+      ctx.save();
+      ctx.globalAlpha = 0.45 * (PROPS.glow / 60) * treeAlpha;
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.drawImage(scene.halo, 0, 0, scene.treeW, Hd);
+      ctx.restore();
+
+      const swayA = (ADVANCED.swayAmp / 1000) * scene.treeW;
       const period = ADVANCED.swayPeriod / 1000;
-      const Rg = 0.35 * Wd;
       for (const s of scene.sprites) {
-        const reach = clamp(s.tx / (0.55 * Wd), 0.15, 1.3);
+        const reach = clamp(s.tx / Math.max(1, scene.treeW * 0.7), 0.15, 1.3);
         const thA = (swayA * reach) / Math.max(s.len, 8);
         const om = TAU / (period * s.pf);
-        const base = (thA * (Math.sin(om * t + s.ph) + 0.35 * Math.sin(2.27 * om * t + s.ph2))) / 1.35;
-        let gt = 0;
-        if (pAmt > 0.001) {
-          const dx = s.tx - pxd;
-          const dy = s.ty - pyd;
-          const d = Math.hypot(dx, dy);
-          if (d < Rg) {
-            const f = (1 - d / Rg) ** 2;
-            const vx = s.tx - s.ax, vy = s.ty - s.ay;
-            const vl = Math.hypot(vx, vy) || 1;
-            gt = ((-vy / vl) * dx + (vx / vl) * dy) / (d || 1) * f * 0.14 * pAmt;
-          }
-        }
-        s.gv += ((gt - s.g) * 40 - s.gv * 4.5) * dt;
-        s.g = clamp(s.g + s.gv * dt, -0.35, 0.35);
-        s.th = base + s.g;
+        s.th = (thA * (Math.sin(om * t + s.ph) + 0.35 * Math.sin(2.27 * om * t + s.ph2))) / 1.35;
       }
 
       const drawSprites = (back) => {
@@ -671,63 +609,65 @@
         ctx.setTransform(1, 0, 0, 1, 0, 0);
       };
 
-      ctx.drawImage(scene.coreBlur, 0, 0, Wd, Hd);
+      ctx.globalAlpha = treeAlpha;
+      ctx.drawImage(scene.coreBlur, 0, 0, scene.treeW, Hd);
       drawSprites(true);
-      ctx.drawImage(scene.core, 0, 0, Wd, Hd);
+      ctx.drawImage(scene.core, 0, 0, scene.treeW, Hd);
       drawSprites(false);
+      ctx.globalAlpha = 1;
 
+      // Flowing petals drifting across 100% of the viewport width!
       const uP = (Hd / 414) * (PROPS.scale / 100) * (ADVANCED.petalSize / 100);
-      const Rp = 0.2 * Wd;
-      const push = 0.06 * Wd * pAmt;
-      const kE = 1 - Math.exp(-dt * 5);
       for (const p of parts) {
-        p.y += (0.03 + 0.14 * p.z) * (ADVANCED.fallSpeed / 100) * dts;
-        p.x += (ADVANCED.drift / 1000) * (0.5 + p.z) * dts;
+        p.y += (0.025 + 0.095 * p.z) * (ADVANCED.fallSpeed / 100) * dts;
+        p.x += (ADVANCED.drift / 1000) * (0.4 + p.z) * dts;
         p.spin += p.spinV * dts;
-        if (p.y > 1.05) { p.y = -0.04 - liveRng() * 0.04; p.x = spawnX(liveRng); }
-        if (p.x < -0.06) p.x += 1.12;
-        else if (p.x > 1.06) p.x -= 1.12;
-        const wx = Math.sin(p.wob * t + p.ph) * (0.006 + 0.012 * p.z) * Wd;
-        const bx = p.x * Wd + wx;
-        const by = p.y * Hd;
-        let tx = 0, ty = 0;
-        if (push > 0.01) {
-          const dx = bx - pxd, dy = by - pyd;
-          const d = Math.hypot(dx, dy);
-          if (d < Rp) {
-            const f = (1 - d / Rp) ** 2 * (0.5 + p.z);
-            tx = (dx / (d || 1)) * f * push;
-            ty = (dy / (d || 1)) * f * push;
+        if (p.y > 1.06 || p.x > 1.06) {
+          if (liveRng() < 0.55) {
+            p.x = liveRng() * 0.25;
+            p.y = -0.04 + liveRng() * 0.65;
+          } else {
+            p.x = liveRng() * 0.95;
+            p.y = -0.05 - liveRng() * 0.04;
           }
         }
-        p.ox += (tx - p.ox) * kE;
-        p.oy += (ty - p.oy) * kE;
-        const r = (0.7 + 2.4 * Math.pow(p.z, 1.5)) * uP;
+        if (p.x < -0.05) p.x += 1.1;
+        const wx = Math.sin(p.wob * t + p.ph) * (0.004 + 0.009 * p.z) * Wd;
+        const X = p.x * Wd + wx;
+        const Y = p.y * Hd;
+        const r = (0.75 + 2.35 * Math.pow(p.z, 1.45)) * uP;
         const face = Math.abs(Math.cos(p.spin));
         const ang = p.rot + 0.5 * Math.sin(p.wob * t + p.ph);
         ctx.fillStyle = petalCols[p.ci];
-        ctx.globalAlpha = p.a * (0.55 + 0.45 * face);
+        if (p.z > 0.72) {
+          ctx.globalAlpha = p.a * 0.16;
+          ctx.beginPath();
+          ctx.ellipse(X, Y, r * 1.9, Math.max(0.6 * r, 1.4 * r * face), ang, 0, TAU);
+          ctx.fill();
+        }
+        ctx.globalAlpha = p.a * (0.52 + 0.48 * face);
         ctx.beginPath();
-        ctx.ellipse(bx + p.ox, by + p.oy, r, Math.max(0.35 * r, 0.8 * r * face), ang, 0, TAU);
+        ctx.ellipse(X, Y, r, Math.max(0.35 * r, 0.82 * r * face), ang, 0, TAU);
         ctx.fill();
       }
       ctx.globalAlpha = 1;
 
+      // Subtle near-lens drifting bokeh petals across the full screen
       if (!reduced) {
         const pink = mix(blossom, [255, 255, 255], 0.35);
         ctx.globalCompositeOperation = 'lighter';
         for (const e of ev) {
           const age = t - e.t0;
-          const life = 0.22 + 0.1 * e.s;
+          const life = 0.28 + 0.12 * e.s;
           if (age < 0 || age > life) continue;
           const a = Math.pow(Math.sin(Math.PI * (age / life)), 0.8) * (ADVANCED.bokehOpacity / 100);
-          const r = (ADVANCED.bokehSize / 100) * Wd * 0.55 * e.s;
-          const x = e.x * Wd - 0.42 * Wd * age;
-          const y = -r + 2.1 * Hd * age;
+          const r = (ADVANCED.bokehSize / 100) * Math.min(Wd, Hd) * 0.48 * e.s;
+          const x = e.x * Wd + 0.28 * Wd * age;
+          const y = -r + 1.8 * Hd * age;
           ctx.setTransform(1.15, 0, 0, 0.9, x, y);
           const gr = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
           gr.addColorStop(0, `rgba(255,250,252,${a})`);
-          gr.addColorStop(0.5, rgbStr(pink, a * 0.5));
+          gr.addColorStop(0.5, rgbStr(pink, a * 0.45));
           gr.addColorStop(1, rgbStr(pink, 0));
           ctx.fillStyle = gr;
           ctx.beginPath();
@@ -737,25 +677,14 @@
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.globalCompositeOperation = 'source-over';
       }
-
-      if (pAmt > 0.002) {
-        const lr = 0.22 * Wd;
-        const gr = ctx.createRadialGradient(pxd, pyd, 0, pxd, pyd, lr);
-        gr.addColorStop(0, rgbStr(blossom, 0.14 * pAmt));
-        gr.addColorStop(1, rgbStr(blossom, 0));
-        ctx.globalCompositeOperation = 'lighter';
-        ctx.fillStyle = gr;
-        ctx.fillRect(pxd - lr, pyd - lr, lr * 2, lr * 2);
-        ctx.globalCompositeOperation = 'source-over';
-      }
     }
 
     requestAnimationFrame(frame);
   }
 
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', mountMoonlitWidget);
+    document.addEventListener('DOMContentLoaded', mountMoonlitBackdrop);
   } else {
-    mountMoonlitWidget();
+    mountMoonlitBackdrop();
   }
 })();
