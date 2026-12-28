@@ -597,17 +597,27 @@ export async function onRequest(context) {
   try {
     // Public health check
     if (method === 'GET' && pathname === '/api/health') {
-      const hasConfig = Boolean(env.SUPABASE_URL && env.SUPABASE_SERVICE_ROLE_KEY);
+      const hasConfig = Boolean(env.SUPABASE_URL && (env.SUPABASE_SERVICE_ROLE_KEY || env.SUPABASE_SECRET_KEY));
       if (!hasConfig) {
-        return json({ ok: false, mode: 'cloudflare', error: 'SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY is not configured yet.' }, 503);
+        return json({ ok: false, mode: 'cloudflare', error: 'SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY is not set in Cloudflare Variables and Secrets.' }, 503);
       }
-      const roster = await sb(env, 'class_users?select=id&active=eq.true&in_roster=eq.true');
-      return json({
-        ok: true,
-        mode: 'cloudflare-supabase',
-        className: '2025 BAM',
-        totalStudents: Array.isArray(roster) ? roster.length : 0
-      });
+      try {
+        const roster = await sb(env, 'class_users?select=id&active=eq.true&in_roster=eq.true');
+        return json({
+          ok: true,
+          mode: 'cloudflare-supabase',
+          className: 'AIML 2025-2029',
+          totalStudents: Array.isArray(roster) ? roster.length : 0
+        });
+      } catch (err) {
+        if (err && err.pgCode === 'PGRST205') {
+          return json({ ok: false, mode: 'cloudflare', error: 'Database tables not created yet. Run supabase/schema.sql in Supabase SQL Editor.' }, 503);
+        }
+        if (err && err.pgCode === '42501') {
+          return json({ ok: false, mode: 'cloudflare', error: 'Database permission denied for service_role. Run the GRANT statements in Supabase SQL Editor.' }, 503);
+        }
+        return json({ ok: false, mode: 'cloudflare', error: 'Supabase connection failed. Check SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY.' }, 502);
+      }
     }
 
     // Public endpoint: request a new classroom (pending SURYA V M / BAM057 approval)

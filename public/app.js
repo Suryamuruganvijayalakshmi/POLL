@@ -29,7 +29,6 @@
   const appEl = document.getElementById('app');
   const modalRoot = document.getElementById('modal-root');
   const toastContainer = document.getElementById('toast-container');
-  const previewBanner = document.getElementById('preview-banner');
 
   // -------------------------------------------------------------------------
   // Helpers & Icons
@@ -151,31 +150,34 @@
   }
 
   // -------------------------------------------------------------------------
-  // Boot & Data Loading
+  // Boot & Data Loading (Always uses live backend on http/https!)
   // -------------------------------------------------------------------------
   async function init() {
-    try {
-      if (window.location.protocol === 'file:') throw new Error('file-protocol');
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 1800);
-      const res = await fetch('/api/health', { signal: controller.signal, credentials: 'same-origin' });
-      clearTimeout(timer);
-      if (!res.ok) throw new Error('no-api');
-      const health = await res.json();
-      if (!health || !health.ok) throw new Error('bad-health');
-      state.mode = 'server';
-      state.health = health;
-    } catch {
+    if (window.location.protocol === 'file:' && window.ClassPollDemo) {
       state.mode = 'preview';
       state.health = await window.ClassPollDemo.request('GET', '/api/health');
-      previewBanner.classList.remove('hidden');
-      previewBanner.innerHTML = '<strong>Preview Mode:</strong> Showing the 2025 BAM roster stored locally in this browser. Start <code>node server.js</code> or deploy for real shared classroom polling.';
+    } else {
+      state.mode = 'server';
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 8000);
+        const res = await fetch('/api/health', { signal: controller.signal, credentials: 'same-origin' });
+        clearTimeout(timer);
+        const health = await res.json().catch(() => null);
+        state.health = health;
+        if (!res.ok || !health || !health.ok) {
+          state.authError = (health && health.error) || 'Could not reach the database right now. Please try again in a moment.';
+        }
+      } catch {
+        state.authError = 'Could not reach the server. Please check your connection and refresh.';
+      }
     }
 
     try {
       const me = await api('GET', '/api/auth/me');
       state.user = me.user;
       state.sessionExpiresAt = me.sessionExpiresAt || null;
+      state.authError = '';
       if (!state.user.mustChangePassword) {
         await refreshAuthedData();
       }

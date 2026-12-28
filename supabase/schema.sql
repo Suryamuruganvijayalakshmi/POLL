@@ -138,6 +138,13 @@ revoke all on table public.poll_options from anon, authenticated;
 revoke all on table public.poll_responses from anon, authenticated;
 revoke all on table public.sessions from anon, authenticated;
 
+grant all on table public.classrooms to service_role;
+grant all on table public.class_users to service_role;
+grant all on table public.polls to service_role;
+grant all on table public.poll_options to service_role;
+grant all on table public.poll_responses to service_role;
+grant all on table public.sessions to service_role;
+
 -- ----------------------------------------------------------------------------
 -- 4. ATOMIC RESPONSE SUBMISSION RPC (classroom-scoped & row-locked)
 -- ----------------------------------------------------------------------------
