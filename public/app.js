@@ -171,9 +171,7 @@
     try {
       const me = await api('GET', '/api/auth/me');
       state.user = me.user;
-      if (!state.user.mustChangePassword) {
-        await refreshAuthedData();
-      }
+      await refreshAuthedData();
     } catch {
       state.user = null;
     }
@@ -181,7 +179,7 @@
   }
 
   async function refreshAuthedData() {
-    if (!state.user || state.user.mustChangePassword) return;
+    if (!state.user) return;
     const pollsData = await api('GET', '/api/polls');
     state.polls = pollsData.polls || [];
     for (const p of state.polls) {
@@ -213,99 +211,138 @@
 
   function render() {
     if (!state.user) renderAuthScreen();
-    else if (state.user.mustChangePassword) renderForcePasswordChangeScreen();
     else renderAppShell();
     renderModal();
     hydrateProgressBars(document);
+    drawCharts();
   }
 
   // -------------------------------------------------------------------------
-  // Mandatory First-Login Password Change Screen (cannot be skipped!)
+  // High-DPI In-Site Charts (Donut + Horizontal Bar Graph)
   // -------------------------------------------------------------------------
-  function renderForcePasswordChangeScreen() {
-    appEl.innerHTML = `
-      <main class="auth-shell">
-        <div class="auth-card">
-          <div class="brand-row">
-            <div class="brand-icon">${ICONS.logo}</div>
-            <div>
-              <h1 class="brand-title">Set your new password</h1>
-              <p class="brand-subtitle">${esc(state.user.name)} · ${esc(state.user.regNo)}</p>
-            </div>
-          </div>
+  function drawCharts() {
+    if (state.activeTab !== 'participants' || !state.participantsData) return;
+    const { totals, options = [] } = state.participantsData;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
 
-          <div class="alert alert-warning mt-10">
-            <strong>Action required:</strong> Because you signed in with your default password, you must create a new personal password before accessing polls.
-          </div>
+    // 1. Completion Donut Chart
+    const donut = document.getElementById('completion-donut-canvas');
+    if (donut) {
+      const size = 170;
+      donut.width = size * dpr;
+      donut.height = size * dpr;
+      const ctx = donut.getContext('2d');
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const cx = size / 2;
+      const cy = size / 2;
+      const r = 64;
+      const lw = 22;
 
-          <form id="force-pw-form" novalidate>
-            <div class="field">
-              <label for="fpw-new">New password</label>
-              <input id="fpw-new" class="input" type="password" autocomplete="new-password" placeholder="At least 6 characters (not your ID)" required />
-              <p class="field-hint">Must be at least 6 characters and different from <strong>${esc(state.user.regNo)}</strong>${(state.user.aliases || []).length ? ` and <strong>${esc(state.user.aliases.join(', '))}</strong>` : ''}.</p>
-            </div>
-            <div class="field">
-              <label for="fpw-confirm">Confirm new password</label>
-              <input id="fpw-confirm" class="input" type="password" autocomplete="new-password" placeholder="Re-enter your new password" required />
-            </div>
-            <div id="fpw-error" class="alert alert-error hidden" role="alert"></div>
-            <button type="submit" class="btn btn-primary btn-block" id="fpw-save-btn">Save password &amp; continue</button>
-            <button type="button" class="btn btn-ghost btn-block mt-8" id="fpw-logout-btn">Sign out</button>
-          </form>
-        </div>
-        <p class="auth-privacy-note">You’ll only have to do this once. After saving, you stay signed in on this device.</p>
-      </main>
-    `;
+      ctx.lineWidth = lw;
+      ctx.lineCap = 'butt';
 
-    document.getElementById('force-pw-form').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const errEl = document.getElementById('fpw-error');
-      const newPassword = document.getElementById('fpw-new').value;
-      const confirmPassword = document.getElementById('fpw-confirm').value;
-      errEl.classList.add('hidden');
+      if (totals.totalStudents === 0) {
+        ctx.strokeStyle = '#E2E8F0';
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (totals.polledCount === 0) {
+        ctx.strokeStyle = '#E11D48';
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (totals.unpolledCount === 0) {
+        ctx.strokeStyle = '#059669';
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        ctx.stroke();
+      } else {
+        const start = -Math.PI / 2;
+        const polledEnd = start + (totals.polledCount / totals.totalStudents) * Math.PI * 2;
+        ctx.strokeStyle = '#059669';
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, start, polledEnd);
+        ctx.stroke();
 
-      if (newPassword.length < 6) {
-        errEl.textContent = 'New password must be at least 6 characters long.';
-        errEl.classList.remove('hidden');
-        return;
-      }
-      if (newPassword !== confirmPassword) {
-        errEl.textContent = 'The two passwords do not match.';
-        errEl.classList.remove('hidden');
-        return;
-      }
-      const normPw = newPassword.trim().toUpperCase().replace(/\s+/g, '');
-      if (normPw === state.user.regNo || (state.user.aliases || []).includes(normPw)) {
-        errEl.textContent = 'Your new password must be different from your Register Number / Admin ID.';
-        errEl.classList.remove('hidden');
-        return;
+        ctx.strokeStyle = '#E11D48';
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, polledEnd, start + Math.PI * 2);
+        ctx.stroke();
       }
 
-      const btn = document.getElementById('fpw-save-btn');
-      btn.disabled = true;
-      btn.textContent = 'Saving…';
-      try {
-        const data = await api('POST', '/api/auth/set-initial-password', { newPassword });
-        state.user = data.user;
-        state.activeTab = 'open';
-        state.drafts = {};
-        await refreshAuthedData();
-        toast('Password updated! Welcome to ClassPoll.', 'success');
-        render();
-      } catch (err) {
-        errEl.textContent = err.message;
-        errEl.classList.remove('hidden');
-        btn.disabled = false;
-        btn.textContent = 'Save password & continue';
-      }
-    });
+      ctx.fillStyle = '#0F172A';
+      ctx.font = '800 26px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`${totals.responseRate}%`, cx, cy - 6);
 
-    document.getElementById('fpw-logout-btn').addEventListener('click', async () => {
-      try { await api('POST', '/api/auth/logout'); } catch { /* ignore */ }
-      state.user = null;
-      state.authError = '';
-      render();
-    });
+      ctx.fillStyle = '#64748B';
+      ctx.font = '700 10.5px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+      ctx.fillText('POLLED', cx, cy + 15);
+    }
+
+    // 2. Option Breakdown Horizontal Bar Graph (Admin)
+    const bar = document.getElementById('option-bar-canvas');
+    if (bar && options.length > 0) {
+      const wrapW = Math.max(240, Math.floor(bar.parentElement.clientWidth || 420));
+      const rowH = 38;
+      const topPad = 10;
+      const bottomPad = 14;
+      const h = Math.max(150, topPad + options.length * rowH + bottomPad);
+      bar.style.height = `${h}px`;
+      bar.width = wrapW * dpr;
+      bar.height = h * dpr;
+      const ctx = bar.getContext('2d');
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, wrapW, h);
+
+      const colors = ['#1D4ED8', '#0284C7', '#4F46E5', '#7C3AED', '#059669', '#D97706', '#E11D48'];
+      const maxScale = Math.max(1, ...options.map((o) => (o.limit ? Math.max(o.limit, o.count) : o.count)));
+      const padX = 2;
+      const barW = wrapW - padX * 2;
+
+      options.forEach((opt, i) => {
+        const y = topPad + i * rowH;
+        const label = opt.label.length > 36 ? opt.label.slice(0, 33) + '...' : opt.label;
+        const countTxt = `${opt.count}${opt.limit ? ` / ${opt.limit}` : ''} (${opt.percentOfPolled}%)${opt.isFull ? ' FULL' : ''}`;
+
+        ctx.fillStyle = '#0F172A';
+        ctx.font = '600 12.5px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'top';
+        ctx.fillText(label, padX, y);
+
+        ctx.fillStyle = opt.isFull ? '#BE123C' : '#475569';
+        ctx.font = '600 12px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+        ctx.textAlign = 'right';
+        ctx.fillText(countTxt, wrapW - padX, y);
+
+        // Bar track
+        const ty = y + 19;
+        const th = 11;
+        ctx.fillStyle = '#E2E8F0';
+        roundRect(ctx, padX, ty, barW, th, 5);
+        ctx.fill();
+
+        const ratio = Math.min(1, opt.count / maxScale);
+        if (ratio > 0) {
+          ctx.fillStyle = opt.isFull ? '#D97706' : colors[i % colors.length];
+          roundRect(ctx, padX, ty, Math.max(6, barW * ratio), th, 5);
+          ctx.fill();
+        }
+      });
+    }
+  }
+
+  function roundRect(ctx, x, y, w, h, r) {
+    const rad = Math.min(r, h / 2, w / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + rad, y);
+    ctx.arcTo(x + w, y, x + w, y + h, rad);
+    ctx.arcTo(x + w, y + h, x, y + h, rad);
+    ctx.arcTo(x, y + h, x, y, rad);
+    ctx.arcTo(x, y, x + w, y, rad);
+    ctx.closePath();
   }
 
   // -------------------------------------------------------------------------
@@ -322,7 +359,7 @@
               <p class="brand-subtitle">2025 BAM · Classroom Polls &amp; Sign-ups</p>
             </div>
           </div>
-          <p class="auth-intro">Sign in once with your <strong>Register Number</strong>. You’ll stay signed in on this device.</p>
+          <p class="auth-intro">Students: use your <strong>Register Number</strong> for both ID and password.</p>
 
           <form id="login-form" novalidate>
             <div class="field">
@@ -331,25 +368,24 @@
             </div>
             <div class="field">
               <label for="login-password">Password</label>
-              <input id="login-password" class="input" type="password" autocomplete="current-password" placeholder="Same as your Register Number" required />
-              <p class="field-hint">On your first login, enter your Register Number as password — you’ll be asked to create a new personal password right after.</p>
+              <input id="login-password" class="input" type="password" autocomplete="current-password" placeholder="Register Number (or admin password)" required />
             </div>
             ${state.authError ? `<div class="alert alert-error" role="alert">${esc(state.authError)}</div>` : ''}
             <button type="submit" class="btn btn-primary btn-block" id="login-submit-btn">Sign in</button>
           </form>
 
           <div class="demo-box">
-            <p class="demo-box-title">Login Guide</p>
+            <p class="demo-box-title">Quick Guide</p>
             <div class="demo-account">
               <div class="demo-account-info">
                 <strong>Students</strong>
-                <span>927625BAM001 … 927625BAM401 (password = same)</span>
+                <span>Use the same Register Number as ID &amp; Password</span>
               </div>
             </div>
             <div class="demo-account">
               <div class="demo-account-info">
-                <strong>Admins (full access)</strong>
-                <span>BAM057 · ELANKEERTHANA (password = same)</span>
+                <strong>Admins</strong>
+                <span>BAM057 · ELANKEERTHANA (admin password required)</span>
               </div>
             </div>
           </div>
@@ -372,12 +408,8 @@
         state.user = data.user;
         state.activeTab = 'open';
         state.drafts = {};
-        if (!state.user.mustChangePassword) {
-          await refreshAuthedData();
-          toast(`Welcome back, ${data.user.name}!`, 'success');
-        } else {
-          toast('First login detected — please set a new password.', 'warning');
-        }
+        await refreshAuthedData();
+        toast(`Welcome, ${data.user.name}!`, 'success');
         render();
       } catch (err) {
         state.authError = err.message;
@@ -475,6 +507,22 @@
       else bindStudentPollsHandlers();
     } else if (state.activeTab === 'closed' && !isAdmin) {
       bindOpenParticipantsButtons();
+
+    appEl.querySelectorAll('[data-quick-pdf]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const pollId = btn.dataset.quickPdf;
+        btn.disabled = true;
+        try {
+          const data = await api('GET', `/api/polls/${encodeURIComponent(pollId)}/participants`);
+          window.ClassPollPDF.downloadPollPdf(data);
+          toast('PDF report downloaded!', 'success');
+        } catch (err) {
+          toast(err.message, 'error');
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    });
     } else if (state.activeTab === 'participants') {
       bindParticipantsHandlers();
     } else if (state.activeTab === 'students' && isAdmin) {
@@ -692,6 +740,22 @@
     });
 
     bindOpenParticipantsButtons();
+
+    appEl.querySelectorAll('[data-quick-pdf]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const pollId = btn.dataset.quickPdf;
+        btn.disabled = true;
+        try {
+          const data = await api('GET', `/api/polls/${encodeURIComponent(pollId)}/participants`);
+          window.ClassPollPDF.downloadPollPdf(data);
+          toast('PDF report downloaded!', 'success');
+        } catch (err) {
+          toast(err.message, 'error');
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    });
   }
 
   function bindOpenParticipantsButtons() {
@@ -791,6 +855,7 @@
 
         <div class="admin-card-actions">
           <button type="button" class="btn btn-primary btn-sm" data-view-participants="${esc(poll.id)}">${ICONS.chart} View results</button>
+          <button type="button" class="btn btn-pdf btn-sm" data-quick-pdf="${esc(poll.id)}">${ICONS.download} PDF</button>
           ${inRoster && !poll.isClosed ? `<button type="button" class="btn btn-soft btn-sm" data-admin-vote="${esc(poll.id)}">${recorded ? 'Change my vote' : 'Submit my vote'}</button>` : ''}
           <div class="admin-card-actions-right">
             <button type="button" class="btn btn-secondary btn-sm" data-edit-poll="${esc(poll.id)}">${ICONS.edit} Edit</button>
@@ -815,6 +880,22 @@
     });
 
     bindOpenParticipantsButtons();
+
+    appEl.querySelectorAll('[data-quick-pdf]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const pollId = btn.dataset.quickPdf;
+        btn.disabled = true;
+        try {
+          const data = await api('GET', `/api/polls/${encodeURIComponent(pollId)}/participants`);
+          window.ClassPollPDF.downloadPollPdf(data);
+          toast('PDF report downloaded!', 'success');
+        } catch (err) {
+          toast(err.message, 'error');
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    });
 
     appEl.querySelectorAll('[data-admin-vote]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -938,6 +1019,7 @@
       </div>
 
       <div class="export-bar">
+        ${isAdmin ? `<button type="button" class="btn btn-pdf btn-sm" id="download-pdf-btn">${ICONS.download} Download PDF Report</button>` : ''}
         <button type="button" class="btn btn-soft btn-sm" id="copy-unpolled-btn" ${unpolled.length === 0 ? 'disabled' : ''}>${ICONS.copy} Copy unpolled list (${unpolled.length})</button>
         ${isAdmin ? `
           <button type="button" class="btn btn-soft btn-sm" id="copy-summary-btn">${ICONS.copy} Copy summary</button>
@@ -945,22 +1027,27 @@
         ` : ''}
       </div>
 
-      ${isAdmin && options ? `
-        <section class="card mb-14">
-          <h2 class="section-title">Option breakdown</h2>
-          ${options.map((o) => `
-            <div class="breakdown-item">
-              <div class="breakdown-head">
-                <span class="breakdown-label">${esc(o.label)} ${o.isFull ? '<span class="badge badge-danger">Full</span>' : ''}</span>
-                <span class="breakdown-count">${o.count}${o.limit ? ` / ${o.limit}` : ''} (${o.percentOfPolled}%)</span>
-              </div>
-              <div class="progress-track">
-                <div class="progress-fill ${o.isFull ? 'progress-fill-warning' : ''}" data-width="${o.limit ? Math.round((o.count / o.limit) * 100) : o.percentOfPolled}"></div>
-              </div>
+      <section class="charts-grid ${isAdmin && options ? 'charts-grid-2' : ''}">
+        <div class="chart-card">
+          <h2 class="section-title">Completion chart</h2>
+          <div class="donut-wrap">
+            <canvas id="completion-donut-canvas" class="donut-canvas" aria-label="Polled vs unpolled chart"></canvas>
+            <div class="chart-legend">
+              <span class="legend-item"><span class="legend-dot legend-dot-polled"></span>Polled (${totals.polledCount})</span>
+              <span class="legend-item"><span class="legend-dot legend-dot-unpolled"></span>Unpolled (${totals.unpolledCount})</span>
             </div>
-          `).join('')}
-        </section>
-      ` : ''}
+          </div>
+        </div>
+
+        ${isAdmin && options ? `
+          <div class="chart-card">
+            <h2 class="section-title">Option breakdown graph</h2>
+            <div class="bar-canvas-wrap">
+              <canvas id="option-bar-canvas" class="bar-canvas" aria-label="Option votes bar graph"></canvas>
+            </div>
+          </div>
+        ` : ''}
+      </section>
 
       <div class="field">
         <input id="part-search-input" class="input" type="search" placeholder="Search both lists by Register Number or Name…" value="${esc(state.participantsSearch)}" />
@@ -1043,6 +1130,18 @@
       });
     }
 
+    const pdfBtn = document.getElementById('download-pdf-btn');
+    if (pdfBtn) {
+      pdfBtn.addEventListener('click', () => {
+        try {
+          window.ClassPollPDF.downloadPollPdf(state.participantsData);
+          toast('PDF report downloaded!', 'success');
+        } catch (err) {
+          toast('Could not generate PDF: ' + err.message, 'error');
+        }
+      });
+    }
+
     const csvBtn = document.getElementById('export-csv-btn');
     if (csvBtn) {
       csvBtn.addEventListener('click', async () => {
@@ -1099,11 +1198,16 @@
               </div>
               <div class="list-row-sub reg-no-text">
                 ${esc(s.regNo)}${(s.aliases || []).length ? ` (also ${esc(s.aliases.join(', '))})` : ''}
-                · ${s.usingDefaultPassword ? 'Default password' : 'Custom password'}
+                · ${s.role === 'admin' ? (s.hasCustomPassword ? 'Custom admin password' : 'Default admin password') : 'Uses Register Number'}
               </div>
             </div>
             <div class="action-row-sm">
-              <button type="button" class="btn btn-soft btn-sm" data-reset-pw="${esc(s.id)}" title="Reset password to Register Number">${ICONS.reset} Reset PW</button>
+              ${s.id !== state.user.id ? `
+                <button type="button" class="btn ${s.role === 'admin' ? 'btn-secondary' : 'btn-admin-promote'} btn-sm" data-toggle-role="${esc(s.id)}" data-next-role="${s.role === 'admin' ? 'student' : 'admin'}">
+                  ${s.role === 'admin' ? 'Remove Admin' : 'Make Admin'}
+                </button>
+              ` : ''}
+              ${s.role === 'admin' ? `<button type="button" class="btn btn-soft btn-sm" data-reset-pw="${esc(s.id)}" title="Reset admin password to default">${ICONS.reset} Reset PW</button>` : ''}
               <button type="button" class="btn btn-secondary btn-sm" data-edit-student="${esc(s.id)}">${ICONS.edit} Edit</button>
               ${s.id !== state.user.id ? `<button type="button" class="btn btn-danger-ghost btn-sm" data-delete-student="${esc(s.id)}" aria-label="Remove account">${ICONS.trash}</button>` : ''}
             </div>
@@ -1138,6 +1242,23 @@
       });
     });
 
+    appEl.querySelectorAll('[data-toggle-role]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const id = btn.dataset.toggleRole;
+        const nextRole = btn.dataset.nextRole;
+        btn.disabled = true;
+        try {
+          const data = await api('POST', `/api/admin/students/${encodeURIComponent(id)}/role`, { role: nextRole });
+          await refreshAuthedData();
+          toast(data.message, 'success');
+          render();
+        } catch (err) {
+          toast(err.message, 'error');
+          btn.disabled = false;
+        }
+      });
+    });
+
     appEl.querySelectorAll('[data-reset-pw]').forEach((btn) => {
       btn.addEventListener('click', async () => {
         const s = state.students.find((u) => u.id === btn.dataset.resetPw);
@@ -1167,6 +1288,7 @@
   // Account View
   // -------------------------------------------------------------------------
   function renderAccountView() {
+    const isAdmin = state.user.role === 'admin';
     return `
       <div class="page-header">
         <div>
@@ -1178,30 +1300,37 @@
       <section class="card mb-14">
         <div class="kv-row"><span class="kv-label">Name</span><span class="kv-val">${esc(state.user.name)}</span></div>
         <div class="kv-row"><span class="kv-label">Register Number / ID</span><span class="kv-val reg-no-text">${esc(state.user.regNo)}</span></div>
-        <div class="kv-row"><span class="kv-label">Role</span><span class="kv-val"><span class="badge ${state.user.role === 'admin' ? 'badge-primary' : 'badge-neutral'}">${state.user.role === 'admin' ? 'Admin' : 'Student'}</span></span></div>
-        <div class="kv-row"><span class="kv-label">Password</span><span class="kv-val">${state.user.usingDefaultPassword ? '<span class="badge badge-warning">Default (same as ID)</span>' : '<span class="badge badge-success">Custom password</span>'}</span></div>
+        <div class="kv-row"><span class="kv-label">Role</span><span class="kv-val"><span class="badge ${isAdmin ? 'badge-primary' : 'badge-neutral'}">${isAdmin ? 'Admin' : 'Student'}</span></span></div>
+        <div class="kv-row"><span class="kv-label">Sign-in</span><span class="kv-val">${isAdmin ? (state.user.hasCustomPassword ? '<span class="badge badge-success">Custom admin password</span>' : '<span class="badge badge-primary">Default admin password</span>') : '<span class="badge badge-neutral">Register Number = Password</span>'}</span></div>
       </section>
 
-      <section class="card mb-14">
-        <h2 class="section-title">Change password (optional)</h2>
-        <p class="field-hint mb-12">Set a personal password if you don’t want anyone else who knows your register number to vote as you.</p>
-        <form id="change-pw-form" novalidate>
-          <div class="field">
-            <label for="cur-pw">Current password</label>
-            <input id="cur-pw" class="input" type="password" autocomplete="current-password" required />
-          </div>
-          <div class="field">
-            <label for="new-pw">New password</label>
-            <input id="new-pw" class="input" type="password" autocomplete="new-password" placeholder="At least 6 characters" required />
-          </div>
-          <div class="field">
-            <label for="confirm-pw">Confirm new password</label>
-            <input id="confirm-pw" class="input" type="password" autocomplete="new-password" required />
-          </div>
-          <div id="pw-form-error" class="alert alert-error hidden" role="alert"></div>
-          <button type="submit" class="btn btn-primary" id="save-pw-btn">Update password</button>
-        </form>
-      </section>
+      ${isAdmin ? `
+        <section class="card mb-14">
+          <h2 class="section-title">Change admin password</h2>
+          <p class="field-hint mb-12">Only admins have a separate password. Leave as default or update it here anytime.</p>
+          <form id="change-pw-form" novalidate>
+            <div class="field">
+              <label for="cur-pw">Current password</label>
+              <input id="cur-pw" class="input" type="password" autocomplete="current-password" required />
+            </div>
+            <div class="field">
+              <label for="new-pw">New password</label>
+              <input id="new-pw" class="input" type="password" autocomplete="new-password" placeholder="At least 6 characters" required />
+            </div>
+            <div class="field">
+              <label for="confirm-pw">Confirm new password</label>
+              <input id="confirm-pw" class="input" type="password" autocomplete="new-password" required />
+            </div>
+            <div id="pw-form-error" class="alert alert-error hidden" role="alert"></div>
+            <button type="submit" class="btn btn-primary" id="save-pw-btn">Update password</button>
+          </form>
+        </section>
+      ` : `
+        <section class="card mb-14">
+          <h2 class="section-title">Student sign-in</h2>
+          <p class="field-hint">Students always sign in using their <strong>Register Number</strong> for both ID and password. Only admins have a separate password.</p>
+        </section>
+      `}
 
       <section class="card">
         <h2 class="section-title">Sign out</h2>
@@ -1212,31 +1341,34 @@
   }
 
   function bindAccountHandlers() {
-    document.getElementById('change-pw-form').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const errEl = document.getElementById('pw-form-error');
-      const curPw = document.getElementById('cur-pw').value;
-      const newPw = document.getElementById('new-pw').value;
-      const confirmPw = document.getElementById('confirm-pw').value;
-      errEl.classList.add('hidden');
-      if (newPw !== confirmPw) {
-        errEl.textContent = 'The two new passwords do not match.';
-        errEl.classList.remove('hidden');
-        return;
-      }
-      const btn = document.getElementById('save-pw-btn');
-      btn.disabled = true;
-      try {
-        const data = await api('POST', '/api/auth/change-password', { currentPassword: curPw, newPassword: newPw });
-        state.user = data.user;
-        toast('Password updated!', 'success');
-        render();
-      } catch (err) {
-        errEl.textContent = err.message;
-        errEl.classList.remove('hidden');
-        btn.disabled = false;
-      }
-    });
+    const pwForm = document.getElementById('change-pw-form');
+    if (pwForm) {
+      pwForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const errEl = document.getElementById('pw-form-error');
+        const curPw = document.getElementById('cur-pw').value;
+        const newPw = document.getElementById('new-pw').value;
+        const confirmPw = document.getElementById('confirm-pw').value;
+        errEl.classList.add('hidden');
+        if (newPw !== confirmPw) {
+          errEl.textContent = 'The two new passwords do not match.';
+          errEl.classList.remove('hidden');
+          return;
+        }
+        const btn = document.getElementById('save-pw-btn');
+        btn.disabled = true;
+        try {
+          const data = await api('POST', '/api/auth/change-password', { currentPassword: curPw, newPassword: newPw });
+          state.user = data.user;
+          toast('Password updated!', 'success');
+          render();
+        } catch (err) {
+          errEl.textContent = err.message;
+          errEl.classList.remove('hidden');
+          btn.disabled = false;
+        }
+      });
+    }
 
     document.getElementById('logout-btn').addEventListener('click', async () => {
       try { await api('POST', '/api/auth/logout'); } catch { /* ignore */ }
@@ -1399,8 +1531,9 @@
             </label>
           ` : ''}
           <div class="field mt-8">
-            <label for="sm-pw">${s ? 'Set new password (optional)' : 'Custom password (optional)'}</label>
-            <input id="sm-pw" class="input" type="password" placeholder="${s ? 'Leave blank to keep current password' : 'Leave blank to use Register Number'}" />
+            <label for="sm-pw">Admin password (admins only, optional)</label>
+            <input id="sm-pw" class="input" type="password" placeholder="Leave blank for default admin password or Register No" />
+            <p class="field-hint">Students always use their Register Number. Admins use the default admin password unless customized here.</p>
           </div>
           ${m.error ? `<div class="alert alert-error" role="alert">${esc(m.error)}</div>` : ''}
           <div class="modal-footer">
@@ -1608,6 +1741,10 @@
       });
     }
   }
+
+  window.addEventListener('resize', () => {
+    if (state.activeTab === 'participants' && state.participantsData) drawCharts();
+  });
 
   init();
 })();

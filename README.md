@@ -1,86 +1,65 @@
 # ClassPoll — 2025 BAM (Cloudflare Pages + Supabase)
 
-A simple, mobile-friendly classroom polls and sign-ups site for **2025 BAM**, ready to deploy on **Cloudflare Pages** with **Supabase** (PostgreSQL) storing all accounts, polls, responses, and sessions.
+A neat, mobile-friendly classroom polls and sign-ups site for **2025 BAM**, ready for **Cloudflare Pages** + **Supabase** with live **charts** and one-click **PDF reports**.
 
 ---
 
-## Key Features
+## Clean Slate & Login Rules
 
-- **59 named students preloaded** (`927625BAM001` – `927625BAM401`) + separate admins:
-  - `BAM057` (or `927625BAM057`) — **SURYA V M** (admin + included in poll totals)
-  - `ELANKEERTHANA` — separate admin (not included in poll totals)
-- **Mandatory password change on first login:**
-  - Students & admins sign in the first time using their Register Number / Admin ID as both username and password.
-  - Immediately after signing in, they are **required** to set a new personal password (6+ characters, different from their ID) before accessing any poll — enforced on both the UI and the server API (`403 PASSWORD_CHANGE_REQUIRED`).
-- **Stay signed in:** 365-day sliding `HttpOnly` session cookie so users don't have to log in again on their device.
-- **Separate Polled & Unpolled lists visible to everyone** on every poll (searchable by Register Number or Name, plus **Copy unpolled list**). Admins also see each student's chosen option, breakdown chart, and **Export CSV**.
-- **Atomic slot limits:** Uses a PostgreSQL row-locked RPC function (`submit_poll_response`) in Supabase so capped sign-up slots can never be overbooked.
+- **Starts at zero:** `0` polls, `0` responses, `0` sessions — only the exact **59 named students** (`927625BAM001` – `927625BAM401`) and separate admin **`ELANKEERTHANA`** (total: **60 accounts**, **59** counted in poll totals).
+- **Students:** Use their **Register Number** for **both ID and password** (e.g. `927625BAM001` / `927625BAM001`). Case-insensitive, no password change required, stays signed in on that device for 365 days.
+- **Admins (only admins have a separate password):**
+  - `BAM057` (or `927625BAM057`) — `SURYA V M` (admin + counted in the 59-student class roster)
+  - `ELANKEERTHANA` — separate admin (not counted in poll totals)
+  - Default admin password: **`AIML@2029`** (can be customized in **Account → Change admin password** or overridden with the `ADMIN_DEFAULT_PASSWORD` secret in Cloudflare).
+- **Make someone Admin:** Open **Students** and tap **Make Admin** next to any student (they keep their spot in the 59-student roster and receive the admin password). Tap **Remove Admin** to revert them back to Student.
+
+### Blank Register Numbers Omitted
+
+These register numbers had no names in the provided list and were left out of the active class total (59):
+`927625BAM023`, `927625BAM047`, `927625BAM054`.
+Admins can add them anytime from **Students → Add student** or **Bulk import**.
 
 ---
 
-## Step 1: Set Up Supabase Database
+## Charts & PDF Reports
 
-1. Create a free project at [supabase.com](https://supabase.com/).
-2. Open **SQL Editor → New query**.
-3. Copy the entire contents of [supabase/schema.sql](supabase/schema.sql), paste it in, and click **Run**.
-4. Verify the output shows:
+- **In-site graphs** on every poll's results screen:
+  - **Completion Donut Chart** (`Polled %` vs `Unpolled`) — visible to everyone.
+  - **Option Breakdown Bar Graph** — visible to admins.
+- **Separate Polled & Unpolled lists** visible to all users (searchable by Register Number or Name, plus **Copy unpolled list**).
+- **Download PDF Report (Admins):** One-click **PDF** button on poll cards and **Download PDF Report** inside results. Generates a crisp A4 `.pdf` directly in the browser (zero external libraries) containing:
+  - Poll header, status, and KPI cards (`Total`, `Polled`, `Unpolled`)
+  - Vector **Donut Chart** + Vector **Option Breakdown Bar Graph**
+  - Paginated **Polled Students** table (Reg No, Name, Selected Option, Time)
+  - Paginated **Unpolled Students** table (Reg No, Name)
+- **Moonlit Petals** compact ambient widget sits neatly on the left side on desktop (with a hide/show toggle) and compactly below content on mobile, never overlapping polls.
+
+---
+
+## Step 1: Reset & Seed Supabase
+
+1. Open your Supabase project → **SQL Editor → New query**.
+2. Copy all of [supabase/schema.sql](supabase/schema.sql), paste it, and click **Run**.
+3. The final query should return:
    - `total_roster_students`: **59**
    - `total_admins`: **2**
    - `total_accounts`: **60**
-5. Go to **Project Settings → API** and copy:
-   - **Project URL** (`SUPABASE_URL`, e.g. `https://xxxx.supabase.co`)
-   - **`service_role` secret key** (`SUPABASE_SERVICE_ROLE_KEY`) — **keep this secret!** It is only used server-side inside Cloudflare Pages Functions and is never sent to the browser.
-
-*(Row Level Security is enabled on all 5 tables with zero public policies, so nobody can query your database with a public key.)*
+   - `total_polls`: **0**
+   - `total_responses`: **0**
 
 ---
 
-## Step 2: Deploy to Cloudflare Pages
+## Step 2: Deploy on Cloudflare Pages
 
 1. Go to [Cloudflare Dashboard](https://dash.cloudflare.com/) → **Workers & Pages → Create → Pages → Connect to Git**.
-2. Select your GitHub repository: `Suryamuruganvijayalakshmi/POLL` (branch: `main`).
+2. Select `Suryamuruganvijayalakshmi/POLL`, branch `main`.
 3. Build settings:
    - **Framework preset:** `None`
    - **Build command:** *(leave empty)*
    - **Build output directory:** `public`
-4. Open **Settings → Variables and Secrets** and add **as encrypted Secrets**:
+4. Add encrypted Secrets under **Settings → Variables and Secrets**:
    - `SUPABASE_URL` = your Supabase Project URL
    - `SUPABASE_SERVICE_ROLE_KEY` = your Supabase `service_role` key
-   - *(Optional)* `SESSION_TTL_DAYS` = `365`
-5. Click **Save and Deploy**. Cloudflare automatically serves `public/` and runs `functions/api/[[path]].js` for all `/api/*` requests!
-6. Open your `*.pages.dev` URL and check `https://your-site.pages.dev/api/health` — it should return `{"ok":true,"mode":"cloudflare-supabase","className":"2025 BAM","totalStudents":59}`.
-
----
-
-## Login & Password Reset Guide
-
-| Account | First-Time Login ID | First-Time Password | Next Step |
-| --- | --- | --- | --- |
-| Students | `927625BAM001` … `927625BAM401` | Same as Register Number | **Mandatory** new password screen |
-| Admin (Student) | `BAM057` or `927625BAM057` | Same as ID | **Mandatory** new password screen |
-| Admin (Faculty) | `ELANKEERTHANA` | `ELANKEERTHANA` | **Mandatory** new password screen |
-
-- If someone forgets their changed password, an admin opens **Students → Reset PW**. That clears their password hash, signs them out of old sessions, and requires them to log in with their Register Number and set a new password again.
-- Blank register numbers (`927625BAM023`, `927625BAM047`, `927625BAM054`) were excluded from the active count and can be added anytime under **Students → Add student** or **Bulk import**.
-
----
-
-## Project Structure
-
-```text
-e:\POLL\
-├── supabase/
-│   └── schema.sql            # Full Postgres schema, RLS, atomic RPC, 59-student seed
-├── functions/
-│   └── api/
-│       └── [[path]].js       # Cloudflare Pages Functions API (Web Crypto PBKDF2 + Supabase)
-├── wrangler.toml             # Cloudflare Pages configuration
-├── public/
-│   ├── index.html            # Mobile-first app shell
-│   ├── styles.css            # Responsive UI styling
-│   ├── app.js                # Frontend + mandatory password change screen
-│   ├── demo-adapter.js       # Browser-only preview fallback (no server)
-│   └── _headers              # Cloudflare Pages CSP & security headers
-├── server.js                 # Optional local Node.js backend
-└── README.md
-```
+   - *(Optional)* `ADMIN_DEFAULT_PASSWORD` = `AIML@2029`
+5. Deploy and verify `https://<your-project>.pages.dev/api/health`.

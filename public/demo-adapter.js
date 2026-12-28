@@ -7,8 +7,9 @@
 (function () {
   'use strict';
 
-  const STORAGE_KEY = 'classpoll_bam_store_v3';
-  const SESSION_KEY = 'classpoll_bam_session_v3';
+  const STORAGE_KEY = 'classpoll_bam_store_v4';
+  const SESSION_KEY = 'classpoll_bam_session_v4';
+  const ADMIN_DEFAULT_PW = 'AIML@2029';
 
   const INITIAL_ROSTER = [
     ['927625BAM001', 'ABINIVESH D'],
@@ -123,9 +124,8 @@
         role: isSurya ? 'admin' : 'student',
         inRoster: true,
         active: true,
-        passwordHash: makeHash(regNo),
-        aliasPasswordHashes: isSurya ? [makeHash('BAM057')] : [],
-        usingDefaultPassword: true,
+        passwordHash: isSurya ? makeHash(ADMIN_DEFAULT_PW) : null,
+        hasCustomPassword: false,
         createdAt: nowIso
       };
     });
@@ -138,46 +138,12 @@
       role: 'admin',
       inRoster: false,
       active: true,
-      passwordHash: makeHash('ELANKEERTHANA'),
-      aliasPasswordHashes: [],
-      usingDefaultPassword: true,
+      passwordHash: makeHash(ADMIN_DEFAULT_PW),
+      hasCustomPassword: false,
       createdAt: nowIso
     });
 
-    const polls = [
-      {
-        id: 'poll_welcome_viva',
-        title: 'Lab Viva Time Slot Sign-up',
-        description: 'Choose one slot for the upcoming lab viva. Each slot can hold up to 20 students. (Sample poll — admins can edit or delete this.)',
-        allowMultiple: false,
-        status: 'open',
-        deadline: new Date(now + 3 * day).toISOString(),
-        options: [
-          { id: 'opt_viva_1', label: 'Session 1: 9:00 AM – 10:30 AM', limit: 20 },
-          { id: 'opt_viva_2', label: 'Session 2: 11:00 AM – 12:30 PM', limit: 20 },
-          { id: 'opt_viva_3', label: 'Session 3: 2:00 PM – 3:30 PM', limit: 20 }
-        ],
-        createdAt: nowIso,
-        updatedAt: nowIso
-      },
-      {
-        id: 'poll_welcome_topic',
-        title: 'Extra Revision Session Topic',
-        description: 'Vote for the topic you would like covered in this week’s revision session. (Sample poll — admins can edit or delete this.)',
-        allowMultiple: false,
-        status: 'open',
-        deadline: new Date(now + 5 * day).toISOString(),
-        options: [
-          { id: 'opt_top_1', label: 'Unit 1 & 2 Important Questions', limit: null },
-          { id: 'opt_top_2', label: 'Problem Solving & Numericals', limit: null },
-          { id: 'opt_top_3', label: 'Previous Year Question Paper Review', limit: null }
-        ],
-        createdAt: nowIso,
-        updatedAt: nowIso
-      }
-    ];
-
-    return { meta: { version: 3 }, users, polls, responses: [] };
+    return { meta: { version: 4 }, users, polls: [], responses: [] };
   }
 
   let mem = null;
@@ -188,7 +154,7 @@
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
         mem = JSON.parse(raw);
-        if (mem && mem.meta && mem.meta.version === 3) return mem;
+        if (mem && mem.meta && mem.meta.version === 4) return mem;
       }
     } catch { /* ignore */ }
     mem = seedStore();
@@ -225,15 +191,12 @@
 
   function verifyPw(u, pw) {
     if (!pw) return false;
-    if (checkHash(pw, u.passwordHash)) return true;
-    if (u.usingDefaultPassword) {
-      const upper = pw.trim().toUpperCase();
-      if (checkHash(upper, u.passwordHash)) return true;
-      for (const h of u.aliasPasswordHashes || []) {
-        if (checkHash(pw, h) || checkHash(upper, h)) return true;
-      }
+    if (u.role === 'admin') {
+      if (u.passwordHash) return checkHash(pw, u.passwordHash);
+      return pw === ADMIN_DEFAULT_PW;
     }
-    return false;
+    const norm = normReg(pw);
+    return norm === u.regNo || (u.aliases || []).includes(norm);
   }
 
   function roster(s) {
@@ -245,11 +208,11 @@
   }
 
   function sanitizeSelf(u) {
-    return { id: u.id, regNo: u.regNo, aliases: u.aliases || [], name: u.name, role: u.role, inRoster: u.inRoster !== false, mustChangePassword: Boolean(u.usingDefaultPassword), usingDefaultPassword: Boolean(u.usingDefaultPassword), createdAt: u.createdAt };
+    return { id: u.id, regNo: u.regNo, aliases: u.aliases || [], name: u.name, role: u.role, inRoster: u.inRoster !== false, hasCustomPassword: u.role === 'admin' && Boolean(u.hasCustomPassword), createdAt: u.createdAt };
   }
 
   function sanitizeAdmin(u) {
-    return { id: u.id, regNo: u.regNo, aliases: u.aliases || [], name: u.name, role: u.role, inRoster: u.inRoster !== false, active: Boolean(u.active), mustChangePassword: Boolean(u.usingDefaultPassword), usingDefaultPassword: Boolean(u.usingDefaultPassword), createdAt: u.createdAt };
+    return { id: u.id, regNo: u.regNo, aliases: u.aliases || [], name: u.name, role: u.role, inRoster: u.inRoster !== false, active: Boolean(u.active), hasCustomPassword: u.role === 'admin' && Boolean(u.hasCustomPassword), createdAt: u.createdAt };
   }
 
   function serializePoll(s, poll, user) {
@@ -352,7 +315,9 @@
       if (!body.password) fail(400, 'Please enter your password.');
       const user = findUser(s, reg);
       if (!user || !user.active || !verifyPw(user, body.password)) {
-        fail(401, 'Register Number or password is incorrect. (Initial password is the same as your Register Number / Admin ID.)');
+        fail(401, user && user.role === 'admin'
+          ? 'Invalid admin password.'
+          : 'Register Number or password is incorrect. (Students: use Register Number for both ID and password.)');
       }
       setSession(user.id);
       return { user: sanitizeSelf(user) };
@@ -369,37 +334,14 @@
 
     if (method === 'GET' && path === '/api/auth/me') return { user: sanitizeSelf(user) };
 
-    if (method === 'POST' && path === '/api/auth/set-initial-password') {
-      if (!user.usingDefaultPassword) fail(400, 'Password has already been changed.');
-      const newPw = typeof body.newPassword === 'string' ? body.newPassword : '';
-      if (newPw.length < 6) fail(400, 'New password must be at least 6 characters long.');
-      const normPw = normReg(newPw);
-      if (normPw === user.regNo || (user.aliases || []).includes(normPw)) {
-        fail(400, 'Your new password must be different from your Register Number / Admin ID.');
-      }
-      user.passwordHash = makeHash(newPw);
-      user.aliasPasswordHashes = [];
-      user.usingDefaultPassword = false;
-      saveStore();
-      return { ok: true, user: sanitizeSelf(user), message: 'Password saved!' };
-    }
-
-    if (user.usingDefaultPassword) {
-      fail(403, 'Please set a new password before continuing.');
-    }
-
     if (method === 'POST' && path === '/api/auth/change-password') {
-      if (!verifyPw(user, body.currentPassword || '')) fail(400, 'Your current password is incorrect.');
+      if (user.role !== 'admin') fail(403, 'Only admins have a separate password. Students use their Register Number.');
+      if (!verifyPw(user, body.currentPassword || '')) fail(400, 'Your current admin password is incorrect.');
       if (!body.newPassword || body.newPassword.length < 6) fail(400, 'New password must be at least 6 characters.');
-      const normPw = normReg(body.newPassword);
-      if (normPw === user.regNo || (user.aliases || []).includes(normPw)) {
-        fail(400, 'Your new password must be different from your Register Number / Admin ID.');
-      }
       user.passwordHash = makeHash(body.newPassword);
-      user.aliasPasswordHashes = [];
-      user.usingDefaultPassword = false;
+      user.hasCustomPassword = true;
       saveStore();
-      return { ok: true, user: sanitizeSelf(user), message: 'Password updated successfully.' };
+      return { ok: true, user: sanitizeSelf(user), message: 'Admin password updated successfully.' };
     }
 
     if (method === 'GET' && path === '/api/polls') {
@@ -573,20 +515,54 @@
         if (regNo.length < 3 || name.length < 2) fail(400, 'Please enter a valid Register Number and Name.');
         if (s.users.some((u) => u.id !== target.id && u.regNo === regNo)) fail(409, `"${regNo}" is already taken.`);
         target.regNo = regNo; target.name = name; target.role = role; target.active = active; target.inRoster = inRoster;
-        if (body.password) { target.passwordHash = makeHash(body.password); target.aliasPasswordHashes = []; target.usingDefaultPassword = false; }
+        if (role === 'student') {
+          target.passwordHash = null;
+          target.hasCustomPassword = false;
+        } else if (body.password) {
+          target.passwordHash = makeHash(body.password);
+          target.hasCustomPassword = true;
+        }
         saveStore();
         return { student: sanitizeAdmin(target) };
+      }
+
+      const roleM = path.match(/^\/api\/admin\/students\/([^/]+)\/role$/);
+      if (roleM && method === 'POST') {
+        const target = s.users.find((u) => u.id === decodeURIComponent(roleM[1]));
+        if (!target) fail(404, 'Account not found.');
+        const nextRole = body.role === 'admin' ? 'admin' : 'student';
+        if (target.role === 'admin' && nextRole === 'student') {
+          if (target.id === user.id) fail(409, 'You cannot remove your own admin role while signed in.');
+          if (!s.users.some((u) => u.id !== target.id && u.role === 'admin' && u.active)) {
+            fail(409, 'Cannot remove admin access from the last active admin.');
+          }
+        }
+        target.role = nextRole;
+        target.passwordHash = nextRole === 'admin' ? makeHash(ADMIN_DEFAULT_PW) : null;
+        target.hasCustomPassword = false;
+        saveStore();
+        return {
+          student: sanitizeAdmin(target),
+          message: nextRole === 'admin'
+            ? `${target.name} is now an Admin (password: ${ADMIN_DEFAULT_PW}).`
+            : `${target.name} is now a Student (uses Register Number to sign in).`
+        };
       }
 
       const rpw = path.match(/^\/api\/admin\/students\/([^/]+)\/reset-password$/);
       if (rpw && method === 'POST') {
         const target = s.users.find((u) => u.id === decodeURIComponent(rpw[1]));
         if (!target) fail(404, 'Account not found.');
-        target.passwordHash = makeHash(target.regNo);
-        target.aliasPasswordHashes = (target.aliases || []).map((a) => makeHash(a));
-        target.usingDefaultPassword = true;
+        target.passwordHash = target.role === 'admin' ? makeHash(ADMIN_DEFAULT_PW) : null;
+        target.hasCustomPassword = false;
         saveStore();
-        return { ok: true, regNo: target.regNo, message: `Password reset to ${target.regNo}.` };
+        return {
+          ok: true,
+          regNo: target.regNo,
+          message: target.role === 'admin'
+            ? `Admin password for ${target.regNo} reset to default admin password.`
+            : `${target.regNo} signs in using their Register Number.`
+        };
       }
 
       if (stum && method === 'DELETE') {
