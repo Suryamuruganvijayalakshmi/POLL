@@ -13,4 +13,4 @@ run_worker_first = ["/api/*"]
 #
 # Optional:
 #   ADMIN_DEFAULT_PASSWORD    = AIML@2029   (default if unset)
-#   SESSION_TTL_DAYS          = 365
+#   SESSION_TTL_DAYS          = 30

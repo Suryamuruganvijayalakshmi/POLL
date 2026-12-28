@@ -8,6 +8,7 @@
     mode: 'server', // 'server' | 'preview'
     health: null,
     user: null,
+    sessionExpiresAt: null,
     polls: [],
     students: [],
     activeTab: 'open', // student: 'open' | 'closed' | 'account' | 'participants'; admin: 'open' | 'students' | 'account' | 'participants'
@@ -171,15 +172,19 @@
     try {
       const me = await api('GET', '/api/auth/me');
       state.user = me.user;
-      await refreshAuthedData();
+      state.sessionExpiresAt = me.sessionExpiresAt || null;
+      if (!state.user.mustChangePassword) {
+        await refreshAuthedData();
+      }
     } catch {
       state.user = null;
+      state.sessionExpiresAt = null;
     }
     render();
   }
 
   async function refreshAuthedData() {
-    if (!state.user) return;
+    if (!state.user || state.user.mustChangePassword) return;
     const pollsData = await api('GET', '/api/polls');
     state.polls = pollsData.polls || [];
     for (const p of state.polls) {
@@ -210,8 +215,17 @@
   }
 
   function render() {
-    if (!state.user) renderAuthScreen();
-    else renderAppShell();
+    if (!state.user) {
+      state.modal = null;
+      renderAuthScreen();
+    } else {
+      if (state.user.mustChangePassword) {
+        state.modal = { type: 'force-change-password', error: '' };
+      } else if (state.modal && state.modal.type === 'force-change-password') {
+        state.modal = null;
+      }
+      renderAppShell();
+    }
     renderModal();
     hydrateProgressBars(document);
     drawCharts();
@@ -359,7 +373,7 @@
               <p class="brand-subtitle">2025 BAM · Classroom Polls &amp; Sign-ups</p>
             </div>
           </div>
-          <p class="auth-intro">Students: use your <strong>Register Number</strong> for both ID and password.</p>
+          <p class="auth-intro">Sign in to view polls. Sessions stay active for <strong>30 days</strong>.</p>
 
           <form id="login-form" novalidate>
             <div class="field">
@@ -368,7 +382,8 @@
             </div>
             <div class="field">
               <label for="login-password">Password</label>
-              <input id="login-password" class="input" type="password" autocomplete="current-password" placeholder="Register Number (or admin password)" required />
+              <input id="login-password" class="input" type="password" autocomplete="current-password" placeholder="Register Number (or your password)" required />
+              <p class="field-hint">First-time login: use your Register Number (or admin password). A popup will ask you to set your new password right after signing in.</p>
             </div>
             ${state.authError ? `<div class="alert alert-error" role="alert">${esc(state.authError)}</div>` : ''}
             <button type="submit" class="btn btn-primary btn-block" id="login-submit-btn">Sign in</button>
@@ -379,13 +394,13 @@
             <div class="demo-account">
               <div class="demo-account-info">
                 <strong>Students</strong>
-                <span>Use the same Register Number as ID &amp; Password</span>
+                <span>First login: Register Number as ID &amp; password</span>
               </div>
             </div>
             <div class="demo-account">
               <div class="demo-account-info">
                 <strong>Admins</strong>
-                <span>BAM057 · ELANKEERTHANA (admin password required)</span>
+                <span>BAM057 · ELANKEERTHANA</span>
               </div>
             </div>
           </div>
@@ -408,8 +423,17 @@
         state.user = data.user;
         state.activeTab = 'open';
         state.drafts = {};
-        await refreshAuthedData();
-        toast(`Welcome, ${data.user.name}!`, 'success');
+        if (state.user.mustChangePassword) {
+          state.modal = { type: 'force-change-password', error: '' };
+          toast('Please set your new password to continue.', 'warning');
+        } else {
+          await refreshAuthedData();
+          try {
+            const me = await api('GET', '/api/auth/me');
+            state.sessionExpiresAt = me.sessionExpiresAt || null;
+          } catch { /* ignore */ }
+          toast(`Welcome back, ${data.user.name}!`, 'success');
+        }
         render();
       } catch (err) {
         state.authError = err.message;
@@ -467,6 +491,7 @@
           <div class="topbar-user">
             <span class="topbar-name">${esc(state.user.name)}</span>
             <span class="badge ${isAdmin ? 'badge-primary' : 'badge-neutral'}">${isAdmin ? 'Admin' : esc(state.user.regNo)}</span>
+            <button type="button" class="btn btn-ghost btn-sm topbar-logout" id="header-logout-btn">Sign out</button>
           </div>
         </div>
         <nav class="desktop-nav" aria-label="Primary">
@@ -501,6 +526,11 @@
         window.scrollTo({ top: 0, behavior: 'instant' });
       });
     });
+
+    const headerLogout = document.getElementById('header-logout-btn');
+    if (headerLogout) {
+      headerLogout.addEventListener('click', performLogout);
+    }
 
     if (state.activeTab === 'open') {
       if (isAdmin) bindAdminPollsHandlers();
@@ -1198,7 +1228,7 @@
               </div>
               <div class="list-row-sub reg-no-text">
                 ${esc(s.regNo)}${(s.aliases || []).length ? ` (also ${esc(s.aliases.join(', '))})` : ''}
-                · ${s.role === 'admin' ? (s.hasCustomPassword ? 'Custom admin password' : 'Default admin password') : 'Uses Register Number'}
+                · ${s.hasCustomPassword ? 'Custom password' : 'Default (change on login)'}
               </div>
             </div>
             <div class="action-row-sm">
@@ -1207,7 +1237,7 @@
                   ${s.role === 'admin' ? 'Remove Admin' : 'Make Admin'}
                 </button>
               ` : ''}
-              ${s.role === 'admin' ? `<button type="button" class="btn btn-soft btn-sm" data-reset-pw="${esc(s.id)}" title="Reset admin password to default">${ICONS.reset} Reset PW</button>` : ''}
+              <button type="button" class="btn btn-soft btn-sm" data-reset-pw="${esc(s.id)}" title="Reset password (prompts change on next login)">${ICONS.reset} Reset PW</button>
               <button type="button" class="btn btn-secondary btn-sm" data-edit-student="${esc(s.id)}">${ICONS.edit} Edit</button>
               ${s.id !== state.user.id ? `<button type="button" class="btn btn-danger-ghost btn-sm" data-delete-student="${esc(s.id)}" aria-label="Remove account">${ICONS.trash}</button>` : ''}
             </div>
@@ -1287,13 +1317,29 @@
   // -------------------------------------------------------------------------
   // Account View
   // -------------------------------------------------------------------------
+  async function performLogout() {
+    try { await api('POST', '/api/auth/logout'); } catch { /* ignore */ }
+    state.user = null;
+    state.sessionExpiresAt = null;
+    state.polls = [];
+    state.students = [];
+    state.drafts = {};
+    state.participantsData = null;
+    state.modal = null;
+    state.authError = '';
+    state.activeTab = 'open';
+    toast('Signed out.');
+    render();
+  }
+
   function renderAccountView() {
     const isAdmin = state.user.role === 'admin';
+    const expiryText = state.sessionExpiresAt ? formatDateTime(state.sessionExpiresAt) : '30 days from sign-in';
     return `
       <div class="page-header">
         <div>
           <h1 class="page-title">Account</h1>
-          <p class="page-subtitle">You stay signed in on this device until you tap Sign out.</p>
+          <p class="page-subtitle">Your session stays active for 30 days. You can sign out anytime.</p>
         </div>
       </div>
 
@@ -1301,40 +1347,33 @@
         <div class="kv-row"><span class="kv-label">Name</span><span class="kv-val">${esc(state.user.name)}</span></div>
         <div class="kv-row"><span class="kv-label">Register Number / ID</span><span class="kv-val reg-no-text">${esc(state.user.regNo)}</span></div>
         <div class="kv-row"><span class="kv-label">Role</span><span class="kv-val"><span class="badge ${isAdmin ? 'badge-primary' : 'badge-neutral'}">${isAdmin ? 'Admin' : 'Student'}</span></span></div>
-        <div class="kv-row"><span class="kv-label">Sign-in</span><span class="kv-val">${isAdmin ? (state.user.hasCustomPassword ? '<span class="badge badge-success">Custom admin password</span>' : '<span class="badge badge-primary">Default admin password</span>') : '<span class="badge badge-neutral">Register Number = Password</span>'}</span></div>
+        <div class="kv-row"><span class="kv-label">Session expires</span><span class="kv-val">${esc(expiryText)}</span></div>
       </section>
 
-      ${isAdmin ? `
-        <section class="card mb-14">
-          <h2 class="section-title">Change admin password</h2>
-          <p class="field-hint mb-12">Only admins have a separate password. Leave as default or update it here anytime.</p>
-          <form id="change-pw-form" novalidate>
-            <div class="field">
-              <label for="cur-pw">Current password</label>
-              <input id="cur-pw" class="input" type="password" autocomplete="current-password" required />
-            </div>
-            <div class="field">
-              <label for="new-pw">New password</label>
-              <input id="new-pw" class="input" type="password" autocomplete="new-password" placeholder="At least 6 characters" required />
-            </div>
-            <div class="field">
-              <label for="confirm-pw">Confirm new password</label>
-              <input id="confirm-pw" class="input" type="password" autocomplete="new-password" required />
-            </div>
-            <div id="pw-form-error" class="alert alert-error hidden" role="alert"></div>
-            <button type="submit" class="btn btn-primary" id="save-pw-btn">Update password</button>
-          </form>
-        </section>
-      ` : `
-        <section class="card mb-14">
-          <h2 class="section-title">Student sign-in</h2>
-          <p class="field-hint">Students always sign in using their <strong>Register Number</strong> for both ID and password. Only admins have a separate password.</p>
-        </section>
-      `}
+      <section class="card mb-14">
+        <h2 class="section-title">Change password</h2>
+        <p class="field-hint mb-12">Update your personal password anytime below.</p>
+        <form id="change-pw-form" novalidate>
+          <div class="field">
+            <label for="cur-pw">Current password</label>
+            <input id="cur-pw" class="input" type="password" autocomplete="current-password" required />
+          </div>
+          <div class="field">
+            <label for="new-pw">New password</label>
+            <input id="new-pw" class="input" type="password" autocomplete="new-password" placeholder="At least 6 characters" required />
+          </div>
+          <div class="field">
+            <label for="confirm-pw">Confirm new password</label>
+            <input id="confirm-pw" class="input" type="password" autocomplete="new-password" required />
+          </div>
+          <div id="pw-form-error" class="alert alert-error hidden" role="alert"></div>
+          <button type="submit" class="btn btn-primary" id="save-pw-btn">Update password</button>
+        </form>
+      </section>
 
       <section class="card">
         <h2 class="section-title">Sign out</h2>
-        <p class="field-hint mb-12">Only sign out if you are using someone else’s phone or computer.</p>
+        <p class="field-hint mb-12">Sign out now, or your login will automatically expire after 30 days.</p>
         <button type="button" class="btn btn-danger" id="logout-btn">Sign out</button>
       </section>
     `;
@@ -1370,18 +1409,7 @@
       });
     }
 
-    document.getElementById('logout-btn').addEventListener('click', async () => {
-      try { await api('POST', '/api/auth/logout'); } catch { /* ignore */ }
-      state.user = null;
-      state.polls = [];
-      state.students = [];
-      state.drafts = {};
-      state.participantsData = null;
-      state.authError = '';
-      state.activeTab = 'open';
-      toast('Signed out.');
-      render();
-    });
+    document.getElementById('logout-btn').addEventListener('click', performLogout);
   }
 
   // -------------------------------------------------------------------------
@@ -1413,7 +1441,32 @@
     if (!m) { modalRoot.innerHTML = ''; return; }
 
     let content = '';
-    if (m.type === 'poll-form') {
+    if (m.type === 'force-change-password') {
+      content = `
+        <div class="modal-header">
+          <h2 class="modal-title">Change your password</h2>
+        </div>
+        <div class="alert alert-warning">
+          Welcome, <strong>${esc(state.user.name)}</strong>! Before continuing, please create a new personal password (your login will stay active for <strong>30 days</strong>).
+        </div>
+        <form id="force-pw-modal-form" novalidate>
+          <div class="field">
+            <label for="fpw-new">New password</label>
+            <input id="fpw-new" class="input" type="password" autocomplete="new-password" placeholder="At least 6 characters (not your ID)" required />
+            <p class="field-hint">Must be at least 6 characters and different from <strong>${esc(state.user.regNo)}</strong>${(state.user.aliases || []).length ? ` and <strong>${esc(state.user.aliases.join(', '))}</strong>` : ''}.</p>
+          </div>
+          <div class="field">
+            <label for="fpw-confirm">Confirm new password</label>
+            <input id="fpw-confirm" class="input" type="password" autocomplete="new-password" placeholder="Re-enter your new password" required />
+          </div>
+          ${m.error ? `<div class="alert alert-error" role="alert">${esc(m.error)}</div>` : ''}
+          <div class="modal-footer">
+            <button type="button" class="btn btn-ghost" id="fpw-logout-btn">Sign out</button>
+            <button type="submit" class="btn btn-primary" id="fpw-save-btn">Save password &amp; continue</button>
+          </div>
+        </form>
+      `;
+    } else if (m.type === 'poll-form') {
       content = `
         <div class="modal-header">
           <h2 class="modal-title">${m.editingId ? 'Edit poll' : 'Create poll or sign-up'}</h2>
@@ -1577,10 +1630,12 @@
     }
 
     modalRoot.innerHTML = `<div class="modal-backdrop" id="modal-backdrop"><div class="modal" role="dialog" aria-modal="true">${content}</div></div>`;
-    document.getElementById('modal-backdrop').addEventListener('click', (e) => {
-      if (e.target.id === 'modal-backdrop') closeModal();
-    });
-    modalRoot.querySelectorAll('[data-close-modal]').forEach((b) => b.addEventListener('click', closeModal));
+    if (m.type !== 'force-change-password') {
+      document.getElementById('modal-backdrop').addEventListener('click', (e) => {
+        if (e.target.id === 'modal-backdrop') closeModal();
+      });
+      modalRoot.querySelectorAll('[data-close-modal]').forEach((b) => b.addEventListener('click', closeModal));
+    }
     bindModalHandlers(m);
   }
 
@@ -1602,7 +1657,35 @@
   }
 
   function bindModalHandlers(m) {
-    if (m.type === 'poll-form') {
+    if (m.type === 'force-change-password') {
+      document.getElementById('fpw-logout-btn').addEventListener('click', performLogout);
+      document.getElementById('force-pw-modal-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const newPassword = document.getElementById('fpw-new').value;
+        const confirmPassword = document.getElementById('fpw-confirm').value;
+        m.error = '';
+        if (newPassword.length < 6) { m.error = 'New password must be at least 6 characters long.'; renderModal(); return; }
+        if (newPassword !== confirmPassword) { m.error = 'The two passwords do not match.'; renderModal(); return; }
+        const btn = document.getElementById('fpw-save-btn');
+        btn.disabled = true;
+        btn.textContent = 'Saving…';
+        try {
+          const data = await api('POST', '/api/auth/set-initial-password', { newPassword });
+          state.user = data.user;
+          state.modal = null;
+          await refreshAuthedData();
+          try {
+            const me = await api('GET', '/api/auth/me');
+            state.sessionExpiresAt = me.sessionExpiresAt || null;
+          } catch { /* ignore */ }
+          toast('Password updated! You stay signed in for 30 days.', 'success');
+          render();
+        } catch (err) {
+          m.error = err.message;
+          renderModal();
+        }
+      });
+    } else if (m.type === 'poll-form') {
       document.getElementById('pm-add-opt-btn').addEventListener('click', () => {
         syncPollModalDraft();
         m.options.push({ id: null, label: '', limit: '' });

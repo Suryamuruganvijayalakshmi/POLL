@@ -3,7 +3,7 @@
 
 const COOKIE_NAME = 'cp_session';
 const PBKDF2_ITERATIONS = 100000;
-const DEFAULT_SESSION_TTL_DAYS = 365;
+const DEFAULT_SESSION_TTL_DAYS = 30;
 const FALLBACK_ADMIN_PW = 'AIML@2029';
 
 function getAdminDefaultPassword(env) {
@@ -107,12 +107,15 @@ function matchesDefaultId(user, rawPassword) {
   return false;
 }
 
-function validateNewPassword(newPassword, user) {
+function validateNewPassword(newPassword, user, env) {
   if (typeof newPassword !== 'string') return 'Please enter a new password.';
   if (newPassword.length < 6) return 'New password must be at least 6 characters long.';
   if (newPassword.length > 128) return 'New password must be 128 characters or fewer.';
   if (matchesDefaultId(user, newPassword)) {
     return 'Your new password must be different from your Register Number / Admin ID.';
+  }
+  if (user.role === 'admin' && newPassword === getAdminDefaultPassword(env)) {
+    return 'Please choose a new password different from the default admin password.';
   }
   return null;
 }
@@ -252,7 +255,8 @@ function sanitizeUserSelf(u) {
     name: u.name,
     role: u.role,
     inRoster: u.in_roster !== false,
-    hasCustomPassword: u.role === 'admin' && Boolean(u.password_hash),
+    mustChangePassword: Boolean(u.must_change_password || !u.password_hash),
+    hasCustomPassword: Boolean(u.password_hash && !u.must_change_password),
     createdAt: u.created_at
   };
 }
@@ -266,7 +270,8 @@ function sanitizeUserAdmin(u) {
     role: u.role,
     inRoster: u.in_roster !== false,
     active: Boolean(u.active),
-    hasCustomPassword: u.role === 'admin' && Boolean(u.password_hash),
+    mustChangePassword: Boolean(u.must_change_password || !u.password_hash),
+    hasCustomPassword: Boolean(u.password_hash && !u.must_change_password),
     createdAt: u.created_at
   };
 }
@@ -309,15 +314,7 @@ async function getSession(env, request) {
     await sb(env, `sessions?token_hash=eq.${encodeURIComponent(tokenHash)}`, { method: 'DELETE' });
     return null;
   }
-  // Sliding renewal: refresh expiry if less than half the TTL remains
-  const ttlMs = getSessionTtlMs(env);
-  if (Date.parse(session.expires_at) - Date.now() < ttlMs / 2) {
-    const newExpires = new Date(Date.now() + ttlMs).toISOString();
-    await sb(env, `sessions?token_hash=eq.${encodeURIComponent(tokenHash)}`, {
-      method: 'PATCH',
-      body: { expires_at: newExpires }
-    });
-  }
+  // Strict 30-day session expiry (no sliding renewal) — users must sign in again after 30 days
   return { tokenHash, session, user: users[0] };
 }
 
@@ -608,29 +605,32 @@ export async function onRequest(context) {
       }
 
       let ok = false;
-      if (user.role === 'admin') {
-        if (user.password_hash) {
-          ok = await verifyPassword(password, user.password_hash);
-        } else {
-          // Default admin password (stored outside DB, configurable via env.ADMIN_DEFAULT_PASSWORD)
-          const defPw = getAdminDefaultPassword(env);
-          const a = new TextEncoder().encode(password);
-          const b = new TextEncoder().encode(defPw);
-          ok = a.length === b.length && timingSafeEqual(a, b);
-        }
-        if (!ok) {
-          return json({ error: 'Invalid admin password.' }, 401);
-        }
+      const needsInitialChange = Boolean(user.must_change_password || !user.password_hash);
+      if (user.password_hash && !user.must_change_password) {
+        ok = await verifyPassword(password, user.password_hash);
+      } else if (user.role === 'admin') {
+        const defPw = getAdminDefaultPassword(env);
+        const a = new TextEncoder().encode(password);
+        const b = new TextEncoder().encode(defPw);
+        ok = a.length === b.length && timingSafeEqual(a, b);
       } else {
-        // Students sign in using their Register Number as both ID and password
         ok = matchesDefaultId(user, password);
-        if (!ok) {
-          return json({ error: 'Invalid password. Students should use their Register Number as both ID and password.' }, 401);
-        }
+      }
+
+      if (!ok) {
+        return json({
+          error: user.password_hash && !user.must_change_password
+            ? 'Register Number or password is incorrect.'
+            : user.role === 'admin'
+              ? 'Invalid admin password.'
+              : 'Invalid password. For your first login, use your Register Number as both ID and password.'
+        }, 401);
       }
 
       const cookie = await createSessionCookie(env, request, user.id);
-      return json({ user: sanitizeUserSelf(user) }, 200, { 'Set-Cookie': cookie });
+      const safe = sanitizeUserSelf(user);
+      safe.mustChangePassword = needsInitialChange;
+      return json({ user: safe }, 200, { 'Set-Cookie': cookie });
     }
 
     // Logout
@@ -650,32 +650,24 @@ export async function onRequest(context) {
     const auth = await getSession(env, request);
     if (!auth) return json({ error: 'Please sign in to continue.' }, 401);
     const { user, tokenHash } = auth;
+    const mustChange = Boolean(user.must_change_password || !user.password_hash);
 
     if (method === 'GET' && pathname === '/api/auth/me') {
-      return json({ user: sanitizeUserSelf(user) });
+      return json({
+        user: sanitizeUserSelf(user),
+        sessionExpiresAt: auth.session.expires_at
+      });
     }
 
-    // Only admins have separate passwords and can change them
-    if (method === 'POST' && pathname === '/api/auth/change-password') {
-      if (user.role !== 'admin') {
-        return json({ error: 'Only admins have a separate password. Students use their Register Number.' }, 403);
+    // Mandatory password setup right after new/default login
+    if (method === 'POST' && pathname === '/api/auth/set-initial-password') {
+      if (!mustChange) {
+        return json({ error: 'Your password is already set. Use Change password in Account.' }, 400);
       }
       const body = await readJson(request);
-      const currentPassword = typeof body.currentPassword === 'string' ? body.currentPassword : '';
       const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
-      let curOk = false;
-      if (user.password_hash) {
-        curOk = await verifyPassword(currentPassword, user.password_hash);
-      } else {
-        const defPw = getAdminDefaultPassword(env);
-        const a = new TextEncoder().encode(currentPassword);
-        const b = new TextEncoder().encode(defPw);
-        curOk = a.length === b.length && timingSafeEqual(a, b);
-      }
-      if (!curOk) return json({ error: 'Your current admin password is incorrect.' }, 400);
-      if (newPassword.length < 6 || newPassword.length > 128) {
-        return json({ error: 'New password must be between 6 and 128 characters.' }, 400);
-      }
+      const errMsg = validateNewPassword(newPassword, user, env);
+      if (errMsg) return json({ error: errMsg }, 400);
 
       const passwordHash = await hashPassword(newPassword);
       const updated = await sb(env, `class_users?id=eq.${encodeURIComponent(user.id)}`, {
@@ -688,8 +680,43 @@ export async function onRequest(context) {
         }
       });
       await revokeUserSessions(env, user.id, tokenHash);
-      const nextUser = Array.isArray(updated) && updated[0] ? updated[0] : { ...user, password_hash: passwordHash };
-      return json({ ok: true, user: sanitizeUserSelf(nextUser), message: 'Admin password updated successfully.' });
+      const nextUser = Array.isArray(updated) && updated[0]
+        ? updated[0]
+        : { ...user, password_hash: passwordHash, must_change_password: false };
+      return json({ ok: true, user: sanitizeUserSelf(nextUser), message: 'Password updated! Welcome to ClassPoll.' });
+    }
+
+    // Server-enforced block until password popup is completed
+    if (mustChange) {
+      return json(
+        { error: 'Please set a new password before continuing.', code: 'PASSWORD_CHANGE_REQUIRED' },
+        403
+      );
+    }
+
+    // Optional later password change (both students and admins)
+    if (method === 'POST' && pathname === '/api/auth/change-password') {
+      const body = await readJson(request);
+      const currentPassword = typeof body.currentPassword === 'string' ? body.currentPassword : '';
+      const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
+      const curOk = await verifyPassword(currentPassword, user.password_hash);
+      if (!curOk) return json({ error: 'Your current password is incorrect.' }, 400);
+      const errMsg = validateNewPassword(newPassword, user, env);
+      if (errMsg) return json({ error: errMsg }, 400);
+
+      const passwordHash = await hashPassword(newPassword);
+      const updated = await sb(env, `class_users?id=eq.${encodeURIComponent(user.id)}`, {
+        method: 'PATCH',
+        headers: { Prefer: 'return=representation' },
+        body: {
+          password_hash: passwordHash,
+          must_change_password: false,
+          updated_at: new Date().toISOString()
+        }
+      });
+      await revokeUserSessions(env, user.id, tokenHash);
+      const nextUser = Array.isArray(updated) && updated[0] ? updated[0] : { ...user, password_hash: passwordHash, must_change_password: false };
+      return json({ ok: true, user: sanitizeUserSelf(nextUser), message: 'Password updated successfully.' });
     }
 
     // List polls
@@ -901,9 +928,11 @@ export async function onRequest(context) {
         if (await findUserByLoginId(env, regNo)) return json({ error: `"${regNo}" already exists.` }, 409);
 
         let passwordHash = null;
-        if (role === 'admin' && customPw) {
-          if (customPw.length < 6) return json({ error: 'Admin password must be at least 6 characters.' }, 400);
+        let mustChangePassword = true;
+        if (customPw) {
+          if (customPw.length < 6) return json({ error: 'Password must be at least 6 characters.' }, 400);
           passwordHash = await hashPassword(customPw);
+          mustChangePassword = false;
         }
 
         const inserted = await sb(env, 'class_users', {
@@ -918,7 +947,7 @@ export async function onRequest(context) {
             in_roster: inRoster,
             active: true,
             password_hash: passwordHash,
-            must_change_password: false
+            must_change_password: mustChangePassword
           }
         });
         return json({ student: sanitizeUserAdmin(inserted[0]) }, 201);
@@ -973,7 +1002,7 @@ export async function onRequest(context) {
             in_roster: true,
             active: true,
             password_hash: null,
-            must_change_password: false
+            must_change_password: true
           });
         });
 
@@ -1053,7 +1082,7 @@ export async function onRequest(context) {
           body: {
             role: nextRole,
             password_hash: null,
-            must_change_password: false,
+            must_change_password: true,
             updated_at: new Date().toISOString()
           }
         });
@@ -1061,12 +1090,12 @@ export async function onRequest(context) {
         return json({
           student: sanitizeUserAdmin(updated[0]),
           message: nextRole === 'admin'
-            ? `${target.name} is now an Admin (password: ${getAdminDefaultPassword(env)}).`
-            : `${target.name} is now a Student (uses Register Number to sign in).`
+            ? `${target.name} is now an Admin (password: ${getAdminDefaultPassword(env)}, will change password on login).`
+            : `${target.name} is now a Student (uses Register Number on next login, then sets a password).`
         });
       }
 
-      // Reset password -> restores default admin password (for admins) or Register Number login (for students)
+      // Reset password -> clears password and triggers change-password popup on next login
       const resetMatch = pathname.match(/^\/api\/admin\/students\/([^/]+)\/reset-password$/);
       if (resetMatch && method === 'POST') {
         const id = decodeURIComponent(resetMatch[1]);
@@ -1075,15 +1104,13 @@ export async function onRequest(context) {
         const target = rows[0];
         await sb(env, `class_users?id=eq.${encodeURIComponent(id)}`, {
           method: 'PATCH',
-          body: { password_hash: null, must_change_password: false, updated_at: new Date().toISOString() }
+          body: { password_hash: null, must_change_password: true, updated_at: new Date().toISOString() }
         });
         await revokeUserSessions(env, id, id === user.id ? tokenHash : null);
         return json({
           ok: true,
           regNo: target.reg_no,
-          message: target.role === 'admin'
-            ? `Admin password for ${target.reg_no} reset to default admin password.`
-            : `${target.reg_no} signs in using their Register Number.`
+          message: `Password reset for ${target.reg_no}. They must set a new password on their next sign-in.`
         });
       }
 

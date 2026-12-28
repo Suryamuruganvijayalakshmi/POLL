@@ -10,12 +10,13 @@ A neat, mobile-friendly classroom polls and sign-ups site for **2025 BAM**, depl
   - Total accounts: **63**
   - Counted in poll totals: **62**
   - Starts clean: **0 polls, 0 responses**
-- **Students:** Use their **Register Number** for **both ID and password** (case-insensitive, stays signed in on that device for 365 days).
-- **Admins (only admins have a separate password):**
+- **Students:** First login uses their **Register Number** for both ID and password. Right after signing in, a **Change your password** popup requires them to set a personal password (6+ chars, different from their Register Number).
+- **Admins:**
   - `BAM057` (or `927625BAM057`) — `SURYA V M` (admin + in 62-student roster)
   - `ELANKEERTHANA` — separate admin (not in roster)
-  - Default admin password: **`AIML@2029`** (change anytime in **Account**, or set `ADMIN_DEFAULT_PASSWORD` in Cloudflare Secrets).
-- **Make someone Admin:** In **Students**, click **Make Admin** next to any student (keeps their spot in the 62-student roster).
+  - Initial admin password: **`AIML@2029`** (prompts the same Change Password popup on first login; overridable via `ADMIN_DEFAULT_PASSWORD` secret in Cloudflare).
+- **30-day sessions:** Logins expire strictly after **30 days** (no auto-extension), and anyone can tap **Sign out** in the top bar or **Account** tab anytime.
+- **Make someone Admin / Reset PW:** In **Students**, click **Make Admin** to promote any student, or **Reset PW** to clear a forgotten password (triggers the Change Password popup on their next login).
 
 ---
 
@@ -41,6 +42,7 @@ Your repo uses `wrangler.toml` with `main = "src/worker.js"` and `[assets] direc
    - `SUPABASE_URL` = your Supabase Project URL
    - `SUPABASE_SERVICE_ROLE_KEY` = your Supabase `service_role` key *(encrypt as Secret!)*
    - *(Optional)* `ADMIN_DEFAULT_PASSWORD` = `AIML@2029`
+   - *(Optional)* `SESSION_TTL_DAYS` = `30`
 2. Trigger a deploy (or push to `main`).
 3. Visit `https://<your-worker-url>/api/health` — it should return:
    `{"ok":true,"mode":"cloudflare-supabase","className":"2025 BAM","totalStudents":62}`
