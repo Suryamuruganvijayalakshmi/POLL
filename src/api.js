@@ -193,7 +193,7 @@ async function readJson(request) {
 // ---------------------------------------------------------------------------
 function getSupabaseConfig(env) {
   const url = (env.SUPABASE_URL || '').trim().replace(/\/+$/, '');
-  const key = (env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+  const key = (env.SUPABASE_SERVICE_ROLE_KEY || env.SUPABASE_SECRET_KEY || '').trim();
   if (!url || !key) {
     throw Object.assign(
       new Error('Server is missing SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY environment variables.'),
@@ -207,7 +207,9 @@ async function sb(env, path, opts = {}) {
   const { url, key } = getSupabaseConfig(env);
   const headers = {
     apikey: key,
-    Authorization: `Bearer ${key}`,
+    'User-Agent': 'ClassPoll-Worker/1.0',
+    // New sb_secret_* keys are NOT JWTs — only pass Authorization: Bearer for legacy JWT service_role keys
+    ...(key.startsWith('sb_secret_') ? {} : { Authorization: `Bearer ${key}` }),
     ...(opts.headers || {})
   };
   let body;
