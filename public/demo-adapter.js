@@ -7,8 +7,8 @@
 (function () {
   'use strict';
 
-  const STORAGE_KEY = 'classpoll_bam_store_v4';
-  const SESSION_KEY = 'classpoll_bam_session_v4';
+  const STORAGE_KEY = 'classpoll_bam_store_v5';
+  const SESSION_KEY = 'classpoll_bam_session_v5';
   const ADMIN_DEFAULT_PW = 'AIML@2029';
 
   const INITIAL_ROSTER = [
@@ -33,6 +33,7 @@
     ['927625BAM019', 'LOHITH M'],
     ['927625BAM020', 'MITHRA V'],
     ['927625BAM022', 'MUTHUKUMARAN C'],
+    ['927625BAM023', 'NARESH R'],
     ['927625BAM024', 'NITHISHREE K'],
     ['927625BAM025', 'PAVITHRA S'],
     ['927625BAM026', 'PRADEEPA S'],
@@ -56,12 +57,14 @@
     ['927625BAM044', 'SANTHOSH RAJ R R'],
     ['927625BAM045', 'SHANTHOSH D'],
     ['927625BAM046', 'SHRI HARINI A'],
+    ['927625BAM047', 'SHRIMUKESH'],
     ['927625BAM048', 'SOBIYA E'],
     ['927625BAM049', 'SOPHIYA S'],
     ['927625BAM050', 'SRI NITHIT T'],
     ['927625BAM051', 'SRIRAM S N'],
     ['927625BAM052', 'SUDHARSAN N S'],
     ['927625BAM053', 'SUDHARSUN K'],
+    ['927625BAM054', 'SUGANANTH MOHANKUMAR'],
     ['927625BAM056', 'SURYA S'],
     ['927625BAM057', 'SURYA V M'],
     ['927625BAM058', 'THANYA G'],
@@ -143,7 +146,7 @@
       createdAt: nowIso
     });
 
-    return { meta: { version: 4 }, users, polls: [], responses: [] };
+    return { meta: { version: 5 }, users, polls: [], responses: [] };
   }
 
   let mem = null;
@@ -154,7 +157,7 @@
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
         mem = JSON.parse(raw);
-        if (mem && mem.meta && mem.meta.version === 4) return mem;
+        if (mem && mem.meta && mem.meta.version === 5) return mem;
       }
     } catch { /* ignore */ }
     mem = seedStore();

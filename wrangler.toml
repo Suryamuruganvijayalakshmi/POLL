@@ -1,10 +1,13 @@
 name = "classpoll-bam"
+main = "src/worker.js"
 compatibility_date = "2024-11-01"
-pages_build_output_dir = "public"
 
-# Set these as encrypted secrets in Cloudflare Dashboard:
-#   Workers & Pages -> your project -> Settings -> Variables and Secrets
-#
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = ["/api/*"]
+
+# Add these in Cloudflare Dashboard -> Settings -> Variables and Secrets (encrypted):
 #   SUPABASE_URL              = https://your-project-ref.supabase.co
 #   SUPABASE_SERVICE_ROLE_KEY = eyJ... (Supabase -> Project Settings -> API -> service_role)
 #

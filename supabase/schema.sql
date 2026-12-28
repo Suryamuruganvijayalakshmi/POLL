@@ -5,8 +5,8 @@
 -- What this does:
 --   1. Creates all tables (if not already present) with strict RLS enabled.
 --   2. Resets everything to ZERO (deletes all old polls, options, responses, sessions).
---   3. Loads the exact 59 named students (927625BAM001 – 927625BAM401)
---      plus separate admin ELANKEERTHANA (total: 60 accounts, 59 in poll total).
+--   3. Loads the exact 62 named students (927625BAM001 – 927625BAM401)
+--      plus separate admin ELANKEERTHANA (total: 63 accounts, 62 in poll total).
 --   4. Login rules handled securely by the backend:
 --        - Students: Register Number for BOTH ID and password (no password change needed).
 --        - Admins (BAM057 / 927625BAM057 and ELANKEERTHANA): password is AIML@2029.
@@ -220,8 +220,9 @@ grant execute on function public.submit_poll_response(text, text, text[]) to ser
 truncate table public.poll_responses, public.poll_options, public.polls, public.sessions, public.class_users restart identity cascade;
 
 -- ----------------------------------------------------------------------------
--- 5. Seed Exact 2025 BAM Class Roster (59 named students) + ELANKEERTHANA admin
---    Blank register numbers (927625BAM023, 927625BAM047, 927625BAM054) omitted.
+-- 5. Seed Exact 2025 BAM Class Roster (62 named students) + ELANKEERTHANA admin
+--    Includes 927625BAM023 (NARESH R), 927625BAM047 (SHRIMUKESH),
+--    927625BAM054 (SUGANANTH MOHANKUMAR), and 927625BAM401 (SHAHUL HAMEED).
 -- ----------------------------------------------------------------------------
 
 insert into public.class_users (id, reg_no, aliases, name, role, in_roster, active, password_hash, must_change_password)
@@ -247,6 +248,7 @@ values
   ('usr_927625bam019', '927625BAM019', '{}', 'LOHITH M', 'student', true, true, null, false),
   ('usr_927625bam020', '927625BAM020', '{}', 'MITHRA V', 'student', true, true, null, false),
   ('usr_927625bam022', '927625BAM022', '{}', 'MUTHUKUMARAN C', 'student', true, true, null, false),
+  ('usr_927625bam023', '927625BAM023', '{}', 'NARESH R', 'student', true, true, null, false),
   ('usr_927625bam024', '927625BAM024', '{}', 'NITHISHREE K', 'student', true, true, null, false),
   ('usr_927625bam025', '927625BAM025', '{}', 'PAVITHRA S', 'student', true, true, null, false),
   ('usr_927625bam026', '927625BAM026', '{}', 'PRADEEPA S', 'student', true, true, null, false),
@@ -270,12 +272,14 @@ values
   ('usr_927625bam044', '927625BAM044', '{}', 'SANTHOSH RAJ R R', 'student', true, true, null, false),
   ('usr_927625bam045', '927625BAM045', '{}', 'SHANTHOSH D', 'student', true, true, null, false),
   ('usr_927625bam046', '927625BAM046', '{}', 'SHRI HARINI A', 'student', true, true, null, false),
+  ('usr_927625bam047', '927625BAM047', '{}', 'SHRIMUKESH', 'student', true, true, null, false),
   ('usr_927625bam048', '927625BAM048', '{}', 'SOBIYA E', 'student', true, true, null, false),
   ('usr_927625bam049', '927625BAM049', '{}', 'SOPHIYA S', 'student', true, true, null, false),
   ('usr_927625bam050', '927625BAM050', '{}', 'SRI NITHIT T', 'student', true, true, null, false),
   ('usr_927625bam051', '927625BAM051', '{}', 'SRIRAM S N', 'student', true, true, null, false),
   ('usr_927625bam052', '927625BAM052', '{}', 'SUDHARSAN N S', 'student', true, true, null, false),
   ('usr_927625bam053', '927625BAM053', '{}', 'SUDHARSUN K', 'student', true, true, null, false),
+  ('usr_927625bam054', '927625BAM054', '{}', 'SUGANANTH MOHANKUMAR', 'student', true, true, null, false),
   ('usr_927625bam056', '927625BAM056', '{}', 'SURYA S', 'student', true, true, null, false),
   ('usr_927625bam057', '927625BAM057', ARRAY['BAM057'], 'SURYA V M', 'admin', true, true, null, false),
   ('usr_927625bam058', '927625BAM058', '{}', 'THANYA G', 'student', true, true, null, false),
@@ -287,7 +291,7 @@ values
   ('usr_927625bam401', '927625BAM401', '{}', 'SHAHUL HAMEED', 'student', true, true, null, false),
   ('usr_admin_elankeerthana', 'ELANKEERTHANA', '{}', 'ELANKEERTHANA', 'admin', false, true, null, false);
 
--- Verification: should return 59 roster students, 2 admins, 60 accounts, 0 polls, 0 responses
+-- Verification: should return 62 roster students, 2 admins, 63 accounts, 0 polls, 0 responses
 select
   (select count(*) from public.class_users where in_roster = true and active = true) as total_roster_students,
   (select count(*) from public.class_users where role = 'admin' and active = true) as total_admins,

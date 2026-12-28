@@ -45,13 +45,11 @@ const TRUST_PROXY = process.env.TRUST_PROXY === 'true' || IS_PROD;
 
 const COOKIE_NAME = 'cp_session';
 const MAX_BODY_BYTES = 1024 * 1024; // 1 MB
-const STORE_VERSION = 4;
+const STORE_VERSION = 5;
 const ADMIN_DEFAULT_PW = process.env.ADMIN_DEFAULT_PASSWORD || 'AIML@2029';
 
 // ---------------------------------------------------------------------------
-// Class Roster (2025 BAM — 59 named students + ELANKEERTHANA admin)
-// Blank register numbers (927625BAM023, 927625BAM047, 927625BAM054) can be
-// added anytime from the Admin -> Students tab once names are confirmed.
+// Class Roster (2025 BAM — 62 named students + ELANKEERTHANA admin)
 // ---------------------------------------------------------------------------
 const INITIAL_ROSTER = [
   ['927625BAM001', 'ABINIVESH D'],
@@ -75,6 +73,7 @@ const INITIAL_ROSTER = [
   ['927625BAM019', 'LOHITH M'],
   ['927625BAM020', 'MITHRA V'],
   ['927625BAM022', 'MUTHUKUMARAN C'],
+  ['927625BAM023', 'NARESH R'],
   ['927625BAM024', 'NITHISHREE K'],
   ['927625BAM025', 'PAVITHRA S'],
   ['927625BAM026', 'PRADEEPA S'],
@@ -98,12 +97,14 @@ const INITIAL_ROSTER = [
   ['927625BAM044', 'SANTHOSH RAJ R R'],
   ['927625BAM045', 'SHANTHOSH D'],
   ['927625BAM046', 'SHRI HARINI A'],
+  ['927625BAM047', 'SHRIMUKESH'],
   ['927625BAM048', 'SOBIYA E'],
   ['927625BAM049', 'SOPHIYA S'],
   ['927625BAM050', 'SRI NITHIT T'],
   ['927625BAM051', 'SRIRAM S N'],
   ['927625BAM052', 'SUDHARSAN N S'],
   ['927625BAM053', 'SUDHARSUN K'],
+  ['927625BAM054', 'SUGANANTH MOHANKUMAR'],
   ['927625BAM056', 'SURYA S'],
   ['927625BAM057', 'SURYA V M'],
   ['927625BAM058', 'THANYA G'],
@@ -240,7 +241,7 @@ function createInitialStore() {
     meta: {
       version: STORE_VERSION,
       createdAt: nowIso,
-      unassignedRegNos: ['927625BAM023', '927625BAM047', '927625BAM054']
+      unassignedRegNos: []
     },
     users,
     polls,
