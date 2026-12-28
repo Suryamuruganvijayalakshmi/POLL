@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: classpoll-bam
+    runtime: node
+    plan: starter
+    buildCommand: "echo 'Zero-dependency Node app — no build needed'"
+    startCommand: "node server.js"
+    healthCheckPath: /api/health
+    disk:
+      name: classpoll-data
+      mountPath: /app/data
+      sizeGB: 1
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: TRUST_PROXY
+        value: "true"
+      - key: DATA_DIR
+        value: /app/data
+      - key: SESSION_TTL_DAYS
+        value: "365"

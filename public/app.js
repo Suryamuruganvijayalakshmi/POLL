@@ -1,0 +1,1516 @@
+(function () {
+  'use strict';
+
+  // -------------------------------------------------------------------------
+  // State
+  // -------------------------------------------------------------------------
+  const state = {
+    mode: 'server', // 'server' | 'preview'
+    health: null,
+    user: null,
+    polls: [],
+    students: [],
+    activeTab: 'open', // student: 'open' | 'closed' | 'account' | 'participants'; admin: 'open' | 'students' | 'account' | 'participants'
+    adminPollFilter: 'open', // 'open' | 'closed' | 'all'
+    participantsPollId: null,
+    participantsData: null,
+    participantsSearch: '',
+    studentSearch: '',
+    drafts: {},
+    loginRegNo: '',
+    authError: '',
+    modal: null
+  };
+
+  const appEl = document.getElementById('app');
+  const modalRoot = document.getElementById('modal-root');
+  const toastContainer = document.getElementById('toast-container');
+  const previewBanner = document.getElementById('preview-banner');
+
+  // -------------------------------------------------------------------------
+  // Helpers & Icons
+  // -------------------------------------------------------------------------
+  function esc(str) {
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  const ICONS = {
+    logo: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="15" y2="12"/><line x1="4" y1="17" x2="10" y2="17"/></svg>',
+    polls: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>',
+    users: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
+    user: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>',
+    check: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>',
+    plus: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>',
+    chart: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>',
+    back: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>',
+    copy: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
+    download: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>',
+    close: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
+    trash: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>',
+    edit: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>',
+    reset: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>',
+    archive: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="21 8 21 21 3 21 3 8"/><rect x="1" y="3" width="22" height="5"/><line x1="10" y1="12" x2="14" y2="12"/></svg>'
+  };
+
+  function toast(message, type = 'default') {
+    const el = document.createElement('div');
+    el.className = `toast ${type !== 'default' ? `toast-${type}` : ''}`;
+    el.textContent = message;
+    toastContainer.appendChild(el);
+    setTimeout(() => {
+      el.style.opacity = '0';
+      el.style.transition = 'opacity 0.2s';
+      setTimeout(() => el.remove(), 220);
+    }, 3400);
+  }
+
+  function formatDateTime(iso) {
+    if (!iso) return 'No deadline';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return 'No deadline';
+    return d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  }
+
+  function toDatetimeLocalValue(iso) {
+    if (!iso) return '';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
+
+  function deadlineStatus(poll) {
+    if (poll.status !== 'open') return { text: 'Closed', cls: 'badge-neutral' };
+    if (!poll.deadline) return { text: 'No deadline', cls: 'badge-neutral' };
+    const ms = Date.parse(poll.deadline) - Date.now();
+    if (ms <= 0) return { text: `Ended ${formatDateTime(poll.deadline)}`, cls: 'badge-danger' };
+    if (ms / 3600000 < 24) return { text: `Due soon · ${formatDateTime(poll.deadline)}`, cls: 'badge-warning' };
+    return { text: `Closes ${formatDateTime(poll.deadline)}`, cls: 'badge-neutral' };
+  }
+
+  async function copyText(text, okMsg) {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast(okMsg || 'Copied!', 'success');
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); toast(okMsg || 'Copied!', 'success'); }
+      catch { toast('Could not copy automatically.', 'error'); }
+      ta.remove();
+    }
+  }
+
+  function triggerDownload(content, filename, mime) {
+    const blob = new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  // -------------------------------------------------------------------------
+  // API Client
+  // -------------------------------------------------------------------------
+  async function api(method, path, body) {
+    if (state.mode === 'preview') {
+      return window.ClassPollDemo.request(method, path, body || {});
+    }
+    const opts = { method, credentials: 'same-origin', headers: {} };
+    if (body !== undefined) {
+      opts.headers['Content-Type'] = 'application/json';
+      opts.body = JSON.stringify(body);
+    }
+    const res = await fetch(path, opts);
+    let data = null;
+    try { data = await res.json(); } catch { data = null; }
+    if (!res.ok) {
+      const err = new Error((data && data.error) || `Request failed (${res.status})`);
+      err.status = res.status;
+      throw err;
+    }
+    return data;
+  }
+
+  // -------------------------------------------------------------------------
+  // Boot & Data Loading
+  // -------------------------------------------------------------------------
+  async function init() {
+    try {
+      if (window.location.protocol === 'file:') throw new Error('file-protocol');
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 1800);
+      const res = await fetch('/api/health', { signal: controller.signal, credentials: 'same-origin' });
+      clearTimeout(timer);
+      if (!res.ok) throw new Error('no-api');
+      const health = await res.json();
+      if (!health || !health.ok) throw new Error('bad-health');
+      state.mode = 'server';
+      state.health = health;
+    } catch {
+      state.mode = 'preview';
+      state.health = await window.ClassPollDemo.request('GET', '/api/health');
+      previewBanner.classList.remove('hidden');
+      previewBanner.innerHTML = '<strong>Preview Mode:</strong> Showing the 2025 BAM roster stored locally in this browser. Start <code>node server.js</code> or deploy for real shared classroom polling.';
+    }
+
+    try {
+      const me = await api('GET', '/api/auth/me');
+      state.user = me.user;
+      await refreshAuthedData();
+    } catch {
+      state.user = null;
+    }
+    render();
+  }
+
+  async function refreshAuthedData() {
+    if (!state.user) return;
+    const pollsData = await api('GET', '/api/polls');
+    state.polls = pollsData.polls || [];
+    for (const p of state.polls) {
+      if (!state.drafts[p.id]) {
+        state.drafts[p.id] = p.myResponse ? [...p.myResponse.optionIds] : [];
+      }
+    }
+    if (state.user.role === 'admin') {
+      const stuData = await api('GET', '/api/admin/students');
+      state.students = stuData.students || [];
+    }
+    if (state.activeTab === 'participants' && state.participantsPollId) {
+      try {
+        state.participantsData = await api('GET', `/api/polls/${encodeURIComponent(state.participantsPollId)}/participants`);
+      } catch {
+        state.activeTab = 'open';
+        state.participantsPollId = null;
+        state.participantsData = null;
+      }
+    }
+  }
+
+  function hydrateProgressBars(root) {
+    root.querySelectorAll('[data-width]').forEach((el) => {
+      const w = Number(el.getAttribute('data-width')) || 0;
+      el.style.width = `${Math.max(0, Math.min(100, w))}%`;
+    });
+  }
+
+  function render() {
+    if (!state.user) renderAuthScreen();
+    else renderAppShell();
+    renderModal();
+    hydrateProgressBars(document);
+  }
+
+  // -------------------------------------------------------------------------
+  // Auth Screen (Register Number / Admin ID Login — stays signed in!)
+  // -------------------------------------------------------------------------
+  function renderAuthScreen() {
+    appEl.innerHTML = `
+      <main class="auth-shell">
+        <div class="auth-card">
+          <div class="brand-row">
+            <div class="brand-icon">${ICONS.logo}</div>
+            <div>
+              <h1 class="brand-title">ClassPoll</h1>
+              <p class="brand-subtitle">2025 BAM · Classroom Polls &amp; Sign-ups</p>
+            </div>
+          </div>
+          <p class="auth-intro">Sign in once with your <strong>Register Number</strong>. You’ll stay signed in on this device.</p>
+
+          <form id="login-form" novalidate>
+            <div class="field">
+              <label for="login-reg">Register Number / Admin ID</label>
+              <input id="login-reg" class="input uppercase-input" type="text" autocomplete="username" placeholder="e.g. 927625BAM001" value="${esc(state.loginRegNo)}" required />
+            </div>
+            <div class="field">
+              <label for="login-password">Password</label>
+              <input id="login-password" class="input" type="password" autocomplete="current-password" placeholder="Same as your Register Number" required />
+              <p class="field-hint">Initial password is your Register Number (you can change it anytime in Account).</p>
+            </div>
+            ${state.authError ? `<div class="alert alert-error" role="alert">${esc(state.authError)}</div>` : ''}
+            <button type="submit" class="btn btn-primary btn-block" id="login-submit-btn">Sign in</button>
+          </form>
+
+          <div class="demo-box">
+            <p class="demo-box-title">Login Guide</p>
+            <div class="demo-account">
+              <div class="demo-account-info">
+                <strong>Students</strong>
+                <span>927625BAM001 … 927625BAM401 (password = same)</span>
+              </div>
+            </div>
+            <div class="demo-account">
+              <div class="demo-account-info">
+                <strong>Admins (full access)</strong>
+                <span>BAM057 · ELANKEERTHANA (password = same)</span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <p class="auth-privacy-note">Once signed in, you won’t need to log in again on this browser unless you tap Sign out.</p>
+      </main>
+    `;
+
+    document.getElementById('login-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const regNo = document.getElementById('login-reg').value.trim().toUpperCase();
+      const password = document.getElementById('login-password').value;
+      state.loginRegNo = regNo;
+      state.authError = '';
+      const btn = document.getElementById('login-submit-btn');
+      btn.disabled = true;
+      btn.textContent = 'Signing in…';
+      try {
+        const data = await api('POST', '/api/auth/login', { regNo, password });
+        state.user = data.user;
+        state.activeTab = 'open';
+        state.drafts = {};
+        await refreshAuthedData();
+        toast(`Welcome, ${data.user.name}!`, 'success');
+        render();
+      } catch (err) {
+        state.authError = err.message;
+        render();
+      }
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // Main App Shell
+  // -------------------------------------------------------------------------
+  function renderAppShell() {
+    const isAdmin = state.user.role === 'admin';
+    const openCount = state.polls.filter((p) => !p.isClosed).length;
+    const pendingCount = isAdmin
+      ? openCount
+      : state.polls.filter((p) => !p.isClosed && !p.myResponse).length;
+
+    const tabs = isAdmin
+      ? [
+          { id: 'open', label: 'Open polls', icon: ICONS.polls, badge: openCount || null },
+          { id: 'students', label: 'Students', icon: ICONS.users, badge: null },
+          { id: 'account', label: 'Account', icon: ICONS.user, badge: null }
+        ]
+      : [
+          { id: 'open', label: 'Open polls', icon: ICONS.polls, badge: pendingCount || null },
+          { id: 'closed', label: 'Closed', icon: ICONS.archive, badge: null },
+          { id: 'account', label: 'Account', icon: ICONS.user, badge: null }
+        ];
+
+    const navActive = state.activeTab === 'participants' ? 'open' : state.activeTab;
+
+    let bodyHtml = '';
+    if (state.activeTab === 'open') {
+      bodyHtml = isAdmin ? renderAdminPollsView() : renderStudentOpenPollsView();
+    } else if (state.activeTab === 'closed' && !isAdmin) {
+      bodyHtml = renderStudentClosedPollsView();
+    } else if (state.activeTab === 'participants') {
+      bodyHtml = renderParticipantsView();
+    } else if (state.activeTab === 'students' && isAdmin) {
+      bodyHtml = renderAdminStudentsView();
+    } else {
+      bodyHtml = renderAccountView();
+    }
+
+    appEl.innerHTML = `
+      <header class="topbar">
+        <div class="topbar-inner">
+          <div class="brand-row">
+            <div class="brand-icon brand-icon-sm">${ICONS.logo}</div>
+            <div>
+              <div class="brand-title">ClassPoll</div>
+            </div>
+          </div>
+          <div class="topbar-user">
+            <span class="topbar-name">${esc(state.user.name)}</span>
+            <span class="badge ${isAdmin ? 'badge-primary' : 'badge-neutral'}">${isAdmin ? 'Admin' : esc(state.user.regNo)}</span>
+          </div>
+        </div>
+        <nav class="desktop-nav" aria-label="Primary">
+          ${tabs.map((t) => `
+            <button type="button" class="nav-tab ${navActive === t.id ? 'active' : ''}" data-tab="${t.id}">
+              ${t.icon}
+              <span>${esc(t.label)}</span>
+              ${t.badge ? `<span class="badge ${navActive === t.id ? 'badge-primary' : 'badge-warning'}">${t.badge}</span>` : ''}
+            </button>
+          `).join('')}
+        </nav>
+      </header>
+
+      <main class="main-content">
+        ${bodyHtml}
+      </main>
+
+      <nav class="bottom-nav" aria-label="Mobile navigation">
+        ${tabs.map((t) => `
+          <button type="button" class="bottom-nav-btn ${navActive === t.id ? 'active' : ''}" data-tab="${t.id}">
+            ${t.icon}
+            <span>${esc(t.label)}${t.badge ? ` (${t.badge})` : ''}</span>
+          </button>
+        `).join('')}
+      </nav>
+    `;
+
+    appEl.querySelectorAll('[data-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.activeTab = btn.dataset.tab;
+        render();
+        window.scrollTo({ top: 0, behavior: 'instant' });
+      });
+    });
+
+    if (state.activeTab === 'open') {
+      if (isAdmin) bindAdminPollsHandlers();
+      else bindStudentPollsHandlers();
+    } else if (state.activeTab === 'closed' && !isAdmin) {
+      bindOpenParticipantsButtons();
+    } else if (state.activeTab === 'participants') {
+      bindParticipantsHandlers();
+    } else if (state.activeTab === 'students' && isAdmin) {
+      bindAdminStudentsHandlers();
+    } else if (state.activeTab === 'account') {
+      bindAccountHandlers();
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Student Views
+  // -------------------------------------------------------------------------
+  function renderStudentOpenPollsView() {
+    const openPolls = state.polls.filter((p) => !p.isClosed);
+    const pending = openPolls.filter((p) => !p.myResponse).length;
+
+    const header = `
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">Open polls</h1>
+          <p class="page-subtitle">${
+            openPolls.length === 0
+              ? 'No polls waiting right now.'
+              : pending > 0
+                ? `You have ${pending} poll${pending === 1 ? '' : 's'} left to answer.`
+                : 'All caught up! You can still change your response until polls close.'
+          }</p>
+        </div>
+        ${openPolls.length > 0 && pending === 0 ? '<span class="badge badge-success">All recorded</span>' : ''}
+      </div>
+    `;
+
+    if (openPolls.length === 0) {
+      return `${header}
+        <div class="empty-state empty-state-success">
+          <div class="empty-state-icon">${ICONS.check}</div>
+          <h3>No open polls right now</h3>
+          <p>When your class admin posts a new poll or sign-up, it will appear here right away.</p>
+        </div>
+      `;
+    }
+
+    return `${header}<div class="card-stack">${openPolls.map((p) => renderStudentPollCard(p, true)).join('')}</div>`;
+  }
+
+  function renderStudentClosedPollsView() {
+    const closedPolls = state.polls.filter((p) => p.isClosed);
+    const header = `
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">Closed polls</h1>
+          <p class="page-subtitle">Past polls with final polled and unpolled lists.</p>
+        </div>
+      </div>
+    `;
+    if (closedPolls.length === 0) {
+      return `${header}
+        <div class="empty-state">
+          <div class="empty-state-icon">${ICONS.archive}</div>
+          <h3>No closed polls yet</h3>
+          <p>Completed polls and sign-ups will appear here after they close.</p>
+        </div>
+      `;
+    }
+    return `${header}<div class="card-stack">${closedPolls.map((p) => renderStudentPollCard(p, false)).join('')}</div>`;
+  }
+
+  function renderStudentPollCard(poll, isInteractive) {
+    const recorded = Boolean(poll.myResponse);
+    const savedIds = poll.myResponse ? poll.myResponse.optionIds : [];
+    const draftIds = state.drafts[poll.id] || savedIds;
+    const dl = deadlineStatus(poll);
+    const sum = poll.summary || { totalStudents: 0, polledCount: 0, unpolledCount: 0 };
+    const pct = sum.totalStudents > 0 ? Math.round((sum.polledCount / sum.totalStudents) * 100) : 0;
+    const isDirty = JSON.stringify([...draftIds].sort()) !== JSON.stringify([...savedIds].sort());
+
+    const optionHtml = poll.options.map((opt) => {
+      const checked = draftIds.includes(opt.id);
+      const disabled = !isInteractive || (opt.isFull && !checked);
+      let limitBadge = '';
+      if (opt.limit !== null) {
+        if (opt.isFull) limitBadge = '<span class="badge badge-danger">Full</span>';
+        else if (opt.spotsLeft === 1) limitBadge = '<span class="badge badge-warning">1 spot left</span>';
+        else limitBadge = `<span class="badge badge-neutral">${opt.spotsLeft} left</span>`;
+      }
+      return `
+        <label class="option-item ${checked ? 'selected' : ''} ${disabled ? 'disabled' : ''}">
+          <span class="option-item-left">
+            <input
+              type="${poll.allowMultiple ? 'checkbox' : 'radio'}"
+              name="poll_${esc(poll.id)}"
+              value="${esc(opt.id)}"
+              data-poll-id="${esc(poll.id)}"
+              data-multi="${poll.allowMultiple ? '1' : '0'}"
+              ${checked ? 'checked' : ''}
+              ${disabled ? 'disabled' : ''}
+            />
+            <span class="option-label">${esc(opt.label)}</span>
+          </span>
+          ${limitBadge}
+        </label>
+      `;
+    }).join('');
+
+    const mySelectedLabels = poll.options.filter((o) => savedIds.includes(o.id)).map((o) => o.label).join(', ');
+
+    return `
+      <article class="card">
+        <div class="poll-card-top">
+          <div class="poll-badges">
+            ${recorded
+              ? `<span class="badge badge-success">${ICONS.check} Response recorded</span>`
+              : isInteractive
+                ? '<span class="badge badge-warning">Not polled yet</span>'
+                : '<span class="badge badge-neutral">Unpolled</span>'}
+            ${poll.allowMultiple ? '<span class="badge badge-neutral">Multiple choice</span>' : ''}
+          </div>
+          <span class="badge ${dl.cls}">${esc(dl.text)}</span>
+        </div>
+
+        <h2 class="poll-title">${esc(poll.title)}</h2>
+        ${poll.description ? `<p class="poll-desc">${esc(poll.description)}</p>` : ''}
+
+        <div class="option-list" role="${poll.allowMultiple ? 'group' : 'radiogroup'}" aria-label="${esc(poll.title)}">
+          ${optionHtml}
+        </div>
+
+        ${isInteractive ? `
+          <div class="poll-actions">
+            <button type="button" class="btn btn-primary" data-submit-poll="${esc(poll.id)}" ${draftIds.length === 0 || (recorded && !isDirty) ? 'disabled' : ''}>
+              ${recorded ? 'Update response' : 'Submit response'}
+            </button>
+            ${recorded ? `<button type="button" class="btn btn-ghost btn-sm" data-clear-poll="${esc(poll.id)}">Clear response</button>` : ''}
+          </div>
+          <div class="poll-recorded-note">
+            ${recorded
+              ? `<span>Saved: <strong>${esc(mySelectedLabels)}</strong> · ${esc(formatDateTime(poll.myResponse.updatedAt))}. Editable until the poll closes.</span>`
+              : '<span>Choose an option and tap <strong>Submit response</strong>. You can change it until the poll closes.</span>'}
+          </div>
+        ` : `
+          <div class="poll-recorded-note">
+            ${recorded
+              ? `<span>Your choice: <strong>${esc(mySelectedLabels)}</strong> (${esc(formatDateTime(poll.myResponse.updatedAt))})</span>`
+              : '<span>This poll closed before you responded.</span>'}
+          </div>
+        `}
+
+        <div class="admin-stat-line">
+          <span><strong>${sum.polledCount} / ${sum.totalStudents}</strong> polled (${pct}%)</span>
+          <span class="badge ${sum.unpolledCount === 0 && sum.totalStudents > 0 ? 'badge-success' : 'badge-danger'}">
+            ${sum.unpolledCount === 0 && sum.totalStudents > 0 ? 'All polled' : `${sum.unpolledCount} unpolled`}
+          </span>
+        </div>
+        <div class="progress-track">
+          <div class="progress-fill ${sum.unpolledCount === 0 && sum.totalStudents > 0 ? 'progress-fill-success' : ''}" data-width="${pct}"></div>
+        </div>
+        <div class="admin-card-actions">
+          <button type="button" class="btn btn-soft btn-sm" data-view-participants="${esc(poll.id)}">${ICONS.users} Polled &amp; Unpolled list</button>
+        </div>
+      </article>
+    `;
+  }
+
+  function bindStudentPollsHandlers() {
+    appEl.querySelectorAll('input[data-poll-id]').forEach((inp) => {
+      inp.addEventListener('change', () => {
+        const pollId = inp.dataset.pollId;
+        const multi = inp.dataset.multi === '1';
+        const current = new Set(state.drafts[pollId] || []);
+        if (multi) { if (inp.checked) current.add(inp.value); else current.delete(inp.value); }
+        else { current.clear(); current.add(inp.value); }
+        state.drafts[pollId] = [...current];
+        render();
+      });
+    });
+
+    appEl.querySelectorAll('[data-submit-poll]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const pollId = btn.dataset.submitPoll;
+        const optionIds = state.drafts[pollId] || [];
+        if (!optionIds.length) { toast('Please select an option first.', 'error'); return; }
+        btn.disabled = true;
+        btn.textContent = 'Saving…';
+        try {
+          const data = await api('POST', `/api/polls/${encodeURIComponent(pollId)}/respond`, { optionIds });
+          const idx = state.polls.findIndex((p) => p.id === pollId);
+          if (idx >= 0) state.polls[idx] = data.poll;
+          state.drafts[pollId] = [...data.poll.myResponse.optionIds];
+          toast(data.message || 'Response recorded!', 'success');
+          render();
+        } catch (err) {
+          toast(err.message, 'error');
+          await refreshAuthedData().catch(() => {});
+          render();
+        }
+      });
+    });
+
+    appEl.querySelectorAll('[data-clear-poll]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const pollId = btn.dataset.clearPoll;
+        btn.disabled = true;
+        try {
+          const data = await api('DELETE', `/api/polls/${encodeURIComponent(pollId)}/respond`);
+          const idx = state.polls.findIndex((p) => p.id === pollId);
+          if (idx >= 0) state.polls[idx] = data.poll;
+          state.drafts[pollId] = [];
+          toast('Your response was removed.');
+          render();
+        } catch (err) {
+          toast(err.message, 'error');
+          render();
+        }
+      });
+    });
+
+    bindOpenParticipantsButtons();
+  }
+
+  function bindOpenParticipantsButtons() {
+    appEl.querySelectorAll('[data-view-participants]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const pollId = btn.dataset.viewParticipants;
+        btn.disabled = true;
+        try {
+          const data = await api('GET', `/api/polls/${encodeURIComponent(pollId)}/participants`);
+          state.participantsPollId = pollId;
+          state.participantsData = data;
+          state.participantsSearch = '';
+          state.activeTab = 'participants';
+          render();
+          window.scrollTo({ top: 0, behavior: 'instant' });
+        } catch (err) {
+          toast(err.message, 'error');
+          btn.disabled = false;
+        }
+      });
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // Admin: Open Polls List (Admins can also vote directly from "Polled list" or own card)
+  // -------------------------------------------------------------------------
+  function renderAdminPollsView() {
+    const filtered = state.polls.filter((p) => {
+      if (state.adminPollFilter === 'open') return !p.isClosed;
+      if (state.adminPollFilter === 'closed') return p.isClosed;
+      return true;
+    });
+    const openCount = state.polls.filter((p) => !p.isClosed).length;
+    const closedCount = state.polls.filter((p) => p.isClosed).length;
+    const studentCount = state.students.filter((s) => s.active && s.inRoster !== false).length;
+
+    return `
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">Open polls</h1>
+          <p class="page-subtitle">${studentCount} students in class roster · ${openCount} open poll${openCount === 1 ? '' : 's'}.</p>
+        </div>
+        <button type="button" class="btn btn-primary" id="create-poll-btn">${ICONS.plus} Create poll</button>
+      </div>
+
+      <div class="toolbar">
+        <div class="chip-group" role="tablist">
+          <button type="button" class="chip ${state.adminPollFilter === 'open' ? 'active' : ''}" data-poll-filter="open">Open (${openCount})</button>
+          <button type="button" class="chip ${state.adminPollFilter === 'closed' ? 'active' : ''}" data-poll-filter="closed">Closed (${closedCount})</button>
+          <button type="button" class="chip ${state.adminPollFilter === 'all' ? 'active' : ''}" data-poll-filter="all">All (${state.polls.length})</button>
+        </div>
+      </div>
+
+      ${filtered.length === 0 ? `
+        <div class="empty-state">
+          <div class="empty-state-icon">${ICONS.polls}</div>
+          <h3>${state.adminPollFilter === 'closed' ? 'No closed polls yet' : 'No open polls yet'}</h3>
+          <p>Create a poll or sign-up sheet to start tracking polled and unpolled students.</p>
+          ${state.adminPollFilter !== 'closed' ? `<button type="button" class="btn btn-primary" id="empty-create-poll-btn">${ICONS.plus} Create poll</button>` : ''}
+        </div>
+      ` : `<div class="card-stack">${filtered.map(renderAdminPollCard).join('')}</div>`}
+    `;
+  }
+
+  function renderAdminPollCard(poll) {
+    const sum = poll.summary || { totalStudents: 0, polledCount: 0, unpolledCount: 0 };
+    const pct = sum.totalStudents > 0 ? Math.round((sum.polledCount / sum.totalStudents) * 100) : 0;
+    const dl = deadlineStatus(poll);
+    const hasLimits = poll.options.some((o) => o.limit !== null);
+    const inRoster = state.user.inRoster !== false;
+    const recorded = Boolean(poll.myResponse);
+
+    return `
+      <article class="card">
+        <div class="poll-card-top">
+          <div class="poll-badges">
+            <span class="badge ${poll.isClosed ? 'badge-neutral' : 'badge-success'}">${poll.isClosed ? 'Closed' : 'Open'}</span>
+            ${hasLimits ? '<span class="badge badge-primary">Limited spots</span>' : ''}
+            ${poll.allowMultiple ? '<span class="badge badge-neutral">Multiple choice</span>' : ''}
+            ${inRoster && recorded ? `<span class="badge badge-success">${ICONS.check} You polled</span>` : ''}
+          </div>
+          <span class="badge ${dl.cls}">${esc(dl.text)}</span>
+        </div>
+
+        <h2 class="poll-title">${esc(poll.title)}</h2>
+        ${poll.description ? `<p class="poll-desc">${esc(poll.description)}</p>` : ''}
+
+        <div class="admin-stat-line">
+          <span><strong>${sum.polledCount} of ${sum.totalStudents}</strong> polled (${pct}%)</span>
+          <span class="badge ${sum.unpolledCount === 0 && sum.totalStudents > 0 ? 'badge-success' : 'badge-danger'}">
+            ${sum.unpolledCount === 0 && sum.totalStudents > 0 ? 'All polled' : `${sum.unpolledCount} unpolled`}
+          </span>
+        </div>
+        <div class="progress-track">
+          <div class="progress-fill ${sum.unpolledCount === 0 && sum.totalStudents > 0 ? 'progress-fill-success' : ''}" data-width="${pct}"></div>
+        </div>
+
+        <div class="admin-card-actions">
+          <button type="button" class="btn btn-primary btn-sm" data-view-participants="${esc(poll.id)}">${ICONS.chart} View results</button>
+          ${inRoster && !poll.isClosed ? `<button type="button" class="btn btn-soft btn-sm" data-admin-vote="${esc(poll.id)}">${recorded ? 'Change my vote' : 'Submit my vote'}</button>` : ''}
+          <div class="admin-card-actions-right">
+            <button type="button" class="btn btn-secondary btn-sm" data-edit-poll="${esc(poll.id)}">${ICONS.edit} Edit</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-toggle-poll="${esc(poll.id)}" data-next-status="${poll.status === 'open' ? 'closed' : 'open'}">
+              ${poll.status === 'open' ? 'Close' : 'Reopen'}
+            </button>
+            <button type="button" class="btn btn-danger-ghost btn-sm" data-delete-poll="${esc(poll.id)}" aria-label="Delete poll">${ICONS.trash}</button>
+          </div>
+        </div>
+      </article>
+    `;
+  }
+
+  function bindAdminPollsHandlers() {
+    const createBtn = document.getElementById('create-poll-btn');
+    const emptyCreateBtn = document.getElementById('empty-create-poll-btn');
+    if (createBtn) createBtn.addEventListener('click', () => openPollModal(null));
+    if (emptyCreateBtn) emptyCreateBtn.addEventListener('click', () => openPollModal(null));
+
+    appEl.querySelectorAll('[data-poll-filter]').forEach((btn) => {
+      btn.addEventListener('click', () => { state.adminPollFilter = btn.dataset.pollFilter; render(); });
+    });
+
+    bindOpenParticipantsButtons();
+
+    appEl.querySelectorAll('[data-admin-vote]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const poll = state.polls.find((p) => p.id === btn.dataset.adminVote);
+        if (poll) {
+          state.modal = {
+            type: 'admin-vote',
+            poll,
+            selected: poll.myResponse ? [...poll.myResponse.optionIds] : [],
+            error: ''
+          };
+          render();
+        }
+      });
+    });
+
+    appEl.querySelectorAll('[data-edit-poll]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const poll = state.polls.find((p) => p.id === btn.dataset.editPoll);
+        if (poll) openPollModal(poll);
+      });
+    });
+
+    appEl.querySelectorAll('[data-toggle-poll]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const pollId = btn.dataset.togglePoll;
+        const nextStatus = btn.dataset.nextStatus;
+        btn.disabled = true;
+        try {
+          await api('POST', `/api/admin/polls/${encodeURIComponent(pollId)}/status`, { status: nextStatus });
+          await refreshAuthedData();
+          toast(nextStatus === 'closed' ? 'Poll closed.' : 'Poll reopened!', 'success');
+          render();
+        } catch (err) {
+          toast(err.message, 'error');
+          render();
+        }
+      });
+    });
+
+    appEl.querySelectorAll('[data-delete-poll]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const poll = state.polls.find((p) => p.id === btn.dataset.deletePoll);
+        if (poll) { state.modal = { type: 'confirm-delete-poll', poll }; render(); }
+      });
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // Shared Polled & Unpolled View (VISIBLE SEPARATELY FOR ALL USERS!)
+  // -------------------------------------------------------------------------
+  function renderParticipantsView() {
+    const data = state.participantsData;
+    if (!data) return '<div class="empty-state"><p>Loading list…</p></div>';
+    const isAdmin = state.user.role === 'admin';
+    const { poll, totals, polled, unpolled, options } = data;
+    const q = state.participantsSearch.trim().toLowerCase();
+
+    const filteredPolled = polled.filter(
+      (r) => !q || r.regNo.toLowerCase().includes(q) || r.name.toLowerCase().includes(q) || (r.optionLabels || []).join(' ').toLowerCase().includes(q)
+    );
+    const filteredUnpolled = unpolled.filter(
+      (m) => !q || m.regNo.toLowerCase().includes(q) || m.name.toLowerCase().includes(q)
+    );
+
+    const polledHtml = polled.length === 0
+      ? '<p class="field-hint mt-10">No students have polled yet.</p>'
+      : filteredPolled.length === 0
+        ? `<p class="field-hint mt-10">No polled students match "${esc(state.participantsSearch)}".</p>`
+        : filteredPolled.map((r) => `
+          <div class="list-row">
+            <div class="list-row-main">
+              <div class="list-row-name">${esc(r.name)}</div>
+              <div class="list-row-sub reg-no-text">${esc(r.regNo)} · ${esc(formatDateTime(r.updatedAt))}</div>
+            </div>
+            ${data.includeChoices && r.optionLabels ? `<div class="list-row-meta"><span class="badge badge-primary">${esc(r.optionLabels.join(', '))}</span></div>` : '<span class="badge badge-success">Polled</span>'}
+          </div>
+        `).join('');
+
+    const unpolledHtml = unpolled.length === 0
+      ? '<div class="empty-state empty-state-success mt-10"><div class="empty-state-icon">' + ICONS.check + '</div><h3>Everyone has polled!</h3><p>All ' + totals.totalStudents + ' students submitted their response.</p></div>'
+      : filteredUnpolled.length === 0
+        ? `<p class="field-hint mt-10">No unpolled students match "${esc(state.participantsSearch)}".</p>`
+        : filteredUnpolled.map((m) => `
+          <div class="list-row">
+            <div class="list-row-main">
+              <div class="list-row-name">${esc(m.name)}</div>
+              <div class="list-row-sub reg-no-text">${esc(m.regNo)}</div>
+            </div>
+            <span class="badge badge-danger">Unpolled</span>
+          </div>
+        `).join('');
+
+    return `
+      <button type="button" class="back-link" id="part-back-btn">${ICONS.back} Back to open polls</button>
+
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">${esc(poll.title)}</h1>
+          <p class="page-subtitle">
+            <span class="badge ${poll.isClosed ? 'badge-neutral' : 'badge-success'}">${poll.isClosed ? 'Closed' : 'Open'}</span>
+            ${poll.deadline ? ` · ${esc(formatDateTime(poll.deadline))}` : ''}
+          </p>
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm" id="part-refresh-btn">Refresh</button>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-value">${totals.totalStudents}</div>
+          <div class="kpi-label">Total students</div>
+        </div>
+        <div class="kpi-card kpi-success">
+          <div class="kpi-value">${totals.polledCount}</div>
+          <div class="kpi-label">Polled (${totals.responseRate}%)</div>
+        </div>
+        <div class="kpi-card ${totals.unpolledCount > 0 ? 'kpi-danger' : 'kpi-success'}">
+          <div class="kpi-value">${totals.unpolledCount}</div>
+          <div class="kpi-label">Unpolled</div>
+        </div>
+      </div>
+
+      <div class="export-bar">
+        <button type="button" class="btn btn-soft btn-sm" id="copy-unpolled-btn" ${unpolled.length === 0 ? 'disabled' : ''}>${ICONS.copy} Copy unpolled list (${unpolled.length})</button>
+        ${isAdmin ? `
+          <button type="button" class="btn btn-soft btn-sm" id="copy-summary-btn">${ICONS.copy} Copy summary</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="export-csv-btn">${ICONS.download} Export CSV</button>
+        ` : ''}
+      </div>
+
+      ${isAdmin && options ? `
+        <section class="card mb-14">
+          <h2 class="section-title">Option breakdown</h2>
+          ${options.map((o) => `
+            <div class="breakdown-item">
+              <div class="breakdown-head">
+                <span class="breakdown-label">${esc(o.label)} ${o.isFull ? '<span class="badge badge-danger">Full</span>' : ''}</span>
+                <span class="breakdown-count">${o.count}${o.limit ? ` / ${o.limit}` : ''} (${o.percentOfPolled}%)</span>
+              </div>
+              <div class="progress-track">
+                <div class="progress-fill ${o.isFull ? 'progress-fill-warning' : ''}" data-width="${o.limit ? Math.round((o.count / o.limit) * 100) : o.percentOfPolled}"></div>
+              </div>
+            </div>
+          `).join('')}
+        </section>
+      ` : ''}
+
+      <div class="field">
+        <input id="part-search-input" class="input" type="search" placeholder="Search both lists by Register Number or Name…" value="${esc(state.participantsSearch)}" />
+      </div>
+
+      <div class="split-lists">
+        <section class="split-list-card">
+          <div class="split-list-head split-list-head-polled">
+            <h2 class="split-list-title">Polled students</h2>
+            <span class="badge badge-success">${polled.length}</span>
+          </div>
+          <div class="split-list-body">${polledHtml}</div>
+        </section>
+
+        <section class="split-list-card">
+          <div class="split-list-head split-list-head-unpolled">
+            <h2 class="split-list-title">Unpolled students</h2>
+            <span class="badge badge-danger">${unpolled.length}</span>
+          </div>
+          <div class="split-list-body">${unpolledHtml}</div>
+        </section>
+      </div>
+    `;
+  }
+
+  function bindParticipantsHandlers() {
+    document.getElementById('part-back-btn').addEventListener('click', () => {
+      state.activeTab = 'open';
+      render();
+    });
+
+    document.getElementById('part-refresh-btn').addEventListener('click', async () => {
+      try {
+        state.participantsData = await api('GET', `/api/polls/${encodeURIComponent(state.participantsPollId)}/participants`);
+        toast('Updated!');
+        render();
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    });
+
+    const search = document.getElementById('part-search-input');
+    search.addEventListener('input', () => {
+      state.participantsSearch = search.value;
+      render();
+      const next = document.getElementById('part-search-input');
+      if (next) { next.focus(); next.setSelectionRange(next.value.length, next.value.length); }
+    });
+
+    const copyUnpolled = document.getElementById('copy-unpolled-btn');
+    if (copyUnpolled) {
+      copyUnpolled.addEventListener('click', () => {
+        const d = state.participantsData;
+        const lines = [
+          `Unpolled list for "${d.poll.title}" (${d.unpolled.length}):`,
+          ...d.unpolled.map((m) => `${m.regNo} - ${m.name}`)
+        ];
+        copyText(lines.join('\n'), 'Unpolled list copied!');
+      });
+    }
+
+    const copySum = document.getElementById('copy-summary-btn');
+    if (copySum) {
+      copySum.addEventListener('click', () => {
+        const d = state.participantsData;
+        const lines = [
+          `*${d.poll.title}*`,
+          `Total: ${d.totals.totalStudents} | Polled: ${d.totals.polledCount} | Unpolled: ${d.totals.unpolledCount}`,
+          '',
+          'Breakdown:'
+        ];
+        for (const o of d.options || []) lines.push(`- ${o.label}: ${o.count}${o.limit ? `/${o.limit}` : ''}`);
+        if (d.unpolled.length > 0) {
+          lines.push('', `Unpolled (${d.unpolled.length}):`);
+          for (const m of d.unpolled) lines.push(`- ${m.regNo} ${m.name}`);
+        } else {
+          lines.push('', 'Everyone has polled!');
+        }
+        copyText(lines.join('\n'), 'Summary copied (ready for WhatsApp)!');
+      });
+    }
+
+    const csvBtn = document.getElementById('export-csv-btn');
+    if (csvBtn) {
+      csvBtn.addEventListener('click', async () => {
+        const pollId = state.participantsPollId;
+        if (state.mode === 'preview') {
+          const data = await api('GET', `/api/admin/polls/${encodeURIComponent(pollId)}/export?format=csv`);
+          triggerDownload(data.csv, data.filename, 'text/csv;charset=utf-8');
+          toast('CSV downloaded!', 'success');
+          return;
+        }
+        window.location.href = `/api/admin/polls/${encodeURIComponent(pollId)}/export?format=csv`;
+        toast('CSV download started!', 'success');
+      });
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Admin: Student Accounts View
+  // -------------------------------------------------------------------------
+  function renderAdminStudentsView() {
+    const q = state.studentSearch.trim().toLowerCase();
+    const filtered = state.students.filter(
+      (s) => !q || s.name.toLowerCase().includes(q) || s.regNo.toLowerCase().includes(q)
+    );
+    const rosterCount = state.students.filter((s) => s.active && s.inRoster !== false).length;
+
+    return `
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">Students &amp; Admins</h1>
+          <p class="page-subtitle">${rosterCount} students counted in class polls · Admins: BAM057 &amp; ELANKEERTHANA.</p>
+        </div>
+        <div class="action-row">
+          <button type="button" class="btn btn-secondary btn-sm" id="bulk-import-btn">Bulk import</button>
+          <button type="button" class="btn btn-primary btn-sm" id="add-student-btn">${ICONS.plus} Add student</button>
+        </div>
+      </div>
+
+      <section class="card">
+        <div class="field">
+          <input id="student-search-input" class="input" type="search" placeholder="Search by Register Number or Name…" value="${esc(state.studentSearch)}" />
+        </div>
+
+        ${filtered.length === 0 ? `
+          <div class="empty-state"><h3>No matching accounts</h3><p>Try a different register number or name.</p></div>
+        ` : filtered.map((s) => `
+          <div class="list-row">
+            <div class="list-row-main">
+              <div class="list-row-name">
+                ${esc(s.name)}
+                ${s.role === 'admin' ? '<span class="badge badge-primary">Admin</span>' : ''}
+                ${!s.inRoster ? '<span class="badge badge-neutral">Not in roster</span>' : ''}
+                ${!s.active ? '<span class="badge badge-danger">Inactive</span>' : ''}
+              </div>
+              <div class="list-row-sub reg-no-text">
+                ${esc(s.regNo)}${(s.aliases || []).length ? ` (also ${esc(s.aliases.join(', '))})` : ''}
+                · ${s.usingDefaultPassword ? 'Default password' : 'Custom password'}
+              </div>
+            </div>
+            <div class="action-row-sm">
+              <button type="button" class="btn btn-soft btn-sm" data-reset-pw="${esc(s.id)}" title="Reset password to Register Number">${ICONS.reset} Reset PW</button>
+              <button type="button" class="btn btn-secondary btn-sm" data-edit-student="${esc(s.id)}">${ICONS.edit} Edit</button>
+              ${s.id !== state.user.id ? `<button type="button" class="btn btn-danger-ghost btn-sm" data-delete-student="${esc(s.id)}" aria-label="Remove account">${ICONS.trash}</button>` : ''}
+            </div>
+          </div>
+        `).join('')}
+      </section>
+    `;
+  }
+
+  function bindAdminStudentsHandlers() {
+    document.getElementById('add-student-btn').addEventListener('click', () => {
+      state.modal = { type: 'student-form', student: null, error: '' };
+      render();
+    });
+    document.getElementById('bulk-import-btn').addEventListener('click', () => {
+      state.modal = { type: 'bulk-import', error: '', result: null };
+      render();
+    });
+
+    const search = document.getElementById('student-search-input');
+    search.addEventListener('input', () => {
+      state.studentSearch = search.value;
+      render();
+      const next = document.getElementById('student-search-input');
+      if (next) { next.focus(); next.setSelectionRange(next.value.length, next.value.length); }
+    });
+
+    appEl.querySelectorAll('[data-edit-student]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const s = state.students.find((u) => u.id === btn.dataset.editStudent);
+        if (s) { state.modal = { type: 'student-form', student: s, error: '' }; render(); }
+      });
+    });
+
+    appEl.querySelectorAll('[data-reset-pw]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const s = state.students.find((u) => u.id === btn.dataset.resetPw);
+        if (!s) return;
+        btn.disabled = true;
+        try {
+          const data = await api('POST', `/api/admin/students/${encodeURIComponent(s.id)}/reset-password`);
+          await refreshAuthedData();
+          toast(data.message, 'success');
+          render();
+        } catch (err) {
+          toast(err.message, 'error');
+          btn.disabled = false;
+        }
+      });
+    });
+
+    appEl.querySelectorAll('[data-delete-student]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const s = state.students.find((u) => u.id === btn.dataset.deleteStudent);
+        if (s) { state.modal = { type: 'confirm-delete-student', student: s }; render(); }
+      });
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // Account View
+  // -------------------------------------------------------------------------
+  function renderAccountView() {
+    return `
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">Account</h1>
+          <p class="page-subtitle">You stay signed in on this device until you tap Sign out.</p>
+        </div>
+      </div>
+
+      <section class="card mb-14">
+        <div class="kv-row"><span class="kv-label">Name</span><span class="kv-val">${esc(state.user.name)}</span></div>
+        <div class="kv-row"><span class="kv-label">Register Number / ID</span><span class="kv-val reg-no-text">${esc(state.user.regNo)}</span></div>
+        <div class="kv-row"><span class="kv-label">Role</span><span class="kv-val"><span class="badge ${state.user.role === 'admin' ? 'badge-primary' : 'badge-neutral'}">${state.user.role === 'admin' ? 'Admin' : 'Student'}</span></span></div>
+        <div class="kv-row"><span class="kv-label">Password</span><span class="kv-val">${state.user.usingDefaultPassword ? '<span class="badge badge-warning">Default (same as ID)</span>' : '<span class="badge badge-success">Custom password</span>'}</span></div>
+      </section>
+
+      <section class="card mb-14">
+        <h2 class="section-title">Change password (optional)</h2>
+        <p class="field-hint mb-12">Set a personal password if you don’t want anyone else who knows your register number to vote as you.</p>
+        <form id="change-pw-form" novalidate>
+          <div class="field">
+            <label for="cur-pw">Current password</label>
+            <input id="cur-pw" class="input" type="password" autocomplete="current-password" required />
+          </div>
+          <div class="field">
+            <label for="new-pw">New password</label>
+            <input id="new-pw" class="input" type="password" autocomplete="new-password" placeholder="At least 4 characters" required />
+          </div>
+          <div class="field">
+            <label for="confirm-pw">Confirm new password</label>
+            <input id="confirm-pw" class="input" type="password" autocomplete="new-password" required />
+          </div>
+          <div id="pw-form-error" class="alert alert-error hidden" role="alert"></div>
+          <button type="submit" class="btn btn-primary" id="save-pw-btn">Update password</button>
+        </form>
+      </section>
+
+      <section class="card">
+        <h2 class="section-title">Sign out</h2>
+        <p class="field-hint mb-12">Only sign out if you are using someone else’s phone or computer.</p>
+        <button type="button" class="btn btn-danger" id="logout-btn">Sign out</button>
+      </section>
+    `;
+  }
+
+  function bindAccountHandlers() {
+    document.getElementById('change-pw-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const errEl = document.getElementById('pw-form-error');
+      const curPw = document.getElementById('cur-pw').value;
+      const newPw = document.getElementById('new-pw').value;
+      const confirmPw = document.getElementById('confirm-pw').value;
+      errEl.classList.add('hidden');
+      if (newPw !== confirmPw) {
+        errEl.textContent = 'The two new passwords do not match.';
+        errEl.classList.remove('hidden');
+        return;
+      }
+      const btn = document.getElementById('save-pw-btn');
+      btn.disabled = true;
+      try {
+        const data = await api('POST', '/api/auth/change-password', { currentPassword: curPw, newPassword: newPw });
+        state.user = data.user;
+        toast('Password updated!', 'success');
+        render();
+      } catch (err) {
+        errEl.textContent = err.message;
+        errEl.classList.remove('hidden');
+        btn.disabled = false;
+      }
+    });
+
+    document.getElementById('logout-btn').addEventListener('click', async () => {
+      try { await api('POST', '/api/auth/logout'); } catch { /* ignore */ }
+      state.user = null;
+      state.polls = [];
+      state.students = [];
+      state.drafts = {};
+      state.participantsData = null;
+      state.authError = '';
+      state.activeTab = 'open';
+      toast('Signed out.');
+      render();
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // Modals
+  // -------------------------------------------------------------------------
+  function openPollModal(poll) {
+    state.modal = {
+      type: 'poll-form',
+      editingId: poll ? poll.id : null,
+      title: poll ? poll.title : '',
+      description: poll ? poll.description : '',
+      allowMultiple: poll ? poll.allowMultiple : false,
+      deadline: poll && poll.deadline ? toDatetimeLocalValue(poll.deadline) : '',
+      options: poll
+        ? poll.options.map((o) => ({ id: o.id, label: o.label, limit: o.limit ?? '' }))
+        : [{ id: null, label: '', limit: '' }, { id: null, label: '', limit: '' }],
+      error: ''
+    };
+    render();
+  }
+
+  function closeModal() {
+    state.modal = null;
+    renderModal();
+  }
+
+  function renderModal() {
+    const m = state.modal;
+    if (!m) { modalRoot.innerHTML = ''; return; }
+
+    let content = '';
+    if (m.type === 'poll-form') {
+      content = `
+        <div class="modal-header">
+          <h2 class="modal-title">${m.editingId ? 'Edit poll' : 'Create poll or sign-up'}</h2>
+          <button type="button" class="btn btn-ghost btn-sm" data-close-modal aria-label="Close">${ICONS.close}</button>
+        </div>
+        <form id="poll-modal-form" novalidate>
+          <div class="field">
+            <label for="pm-title">Title</label>
+            <input id="pm-title" class="input" type="text" placeholder="e.g. Lab Viva Slot Sign-up" value="${esc(m.title)}" required />
+          </div>
+          <div class="field">
+            <label for="pm-desc">Description (optional)</label>
+            <textarea id="pm-desc" class="textarea" placeholder="Add instructions for students…">${esc(m.description)}</textarea>
+          </div>
+          <div class="field">
+            <label for="pm-deadline">Deadline (optional)</label>
+            <input id="pm-deadline" class="input" type="datetime-local" value="${esc(m.deadline)}" />
+          </div>
+          <label class="checkbox-row">
+            <input id="pm-multi" type="checkbox" ${m.allowMultiple ? 'checked' : ''} />
+            <span>Allow students to select multiple options</span>
+          </label>
+          <div class="field mt-10">
+            <label>Response options</label>
+            <div class="option-builder-header"><span>Option label</span><span>Max limit</span><span></span></div>
+            <div>
+              ${m.options.map((opt, idx) => `
+                <div class="option-builder-row">
+                  <input class="input" type="text" data-opt-idx="${idx}" data-opt-field="label" placeholder="Option ${idx + 1}" value="${esc(opt.label)}" />
+                  <input class="input" type="number" min="1" max="1000" data-opt-idx="${idx}" data-opt-field="limit" placeholder="Any" value="${esc(opt.limit)}" />
+                  <button type="button" class="btn btn-danger-ghost btn-sm" data-remove-opt="${idx}" ${m.options.length <= 2 ? 'disabled' : ''} aria-label="Remove">${ICONS.close}</button>
+                </div>
+              `).join('')}
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" id="pm-add-opt-btn">${ICONS.plus} Add option</button>
+          </div>
+          ${m.error ? `<div class="alert alert-error" role="alert">${esc(m.error)}</div>` : ''}
+          <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" data-close-modal>Cancel</button>
+            <button type="submit" class="btn btn-primary" id="pm-save-btn">${m.editingId ? 'Save changes' : 'Publish poll'}</button>
+          </div>
+        </form>
+      `;
+    } else if (m.type === 'admin-vote') {
+      const p = m.poll;
+      content = `
+        <div class="modal-header">
+          <h2 class="modal-title">Your vote — ${esc(p.title)}</h2>
+          <button type="button" class="btn btn-ghost btn-sm" data-close-modal aria-label="Close">${ICONS.close}</button>
+        </div>
+        <div class="option-list">
+          ${p.options.map((o) => {
+            const checked = m.selected.includes(o.id);
+            const disabled = o.isFull && !checked;
+            return `
+              <label class="option-item ${checked ? 'selected' : ''} ${disabled ? 'disabled' : ''}">
+                <span class="option-item-left">
+                  <input type="${p.allowMultiple ? 'checkbox' : 'radio'}" name="av_opt" value="${esc(o.id)}" data-av-opt ${checked ? 'checked' : ''} ${disabled ? 'disabled' : ''} />
+                  <span class="option-label">${esc(o.label)}</span>
+                </span>
+                ${o.limit !== null ? `<span class="badge ${o.isFull ? 'badge-danger' : 'badge-neutral'}">${o.isFull ? 'Full' : `${o.spotsLeft} left`}</span>` : ''}
+              </label>
+            `;
+          }).join('')}
+        </div>
+        ${m.error ? `<div class="alert alert-error mt-10" role="alert">${esc(m.error)}</div>` : ''}
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-close-modal>Cancel</button>
+          <button type="button" class="btn btn-primary" id="av-save-btn" ${m.selected.length === 0 ? 'disabled' : ''}>Submit response</button>
+        </div>
+      `;
+    } else if (m.type === 'confirm-delete-poll') {
+      content = `
+        <div class="modal-header">
+          <h2 class="modal-title">Delete poll?</h2>
+          <button type="button" class="btn btn-ghost btn-sm" data-close-modal aria-label="Close">${ICONS.close}</button>
+        </div>
+        <p class="poll-desc">Permanently delete <strong>${esc(m.poll.title)}</strong> and all its responses?</p>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-close-modal>Cancel</button>
+          <button type="button" class="btn btn-danger" id="confirm-del-poll-btn">Delete poll</button>
+        </div>
+      `;
+    } else if (m.type === 'student-form') {
+      const s = m.student;
+      content = `
+        <div class="modal-header">
+          <h2 class="modal-title">${s ? 'Edit account' : 'Add student'}</h2>
+          <button type="button" class="btn btn-ghost btn-sm" data-close-modal aria-label="Close">${ICONS.close}</button>
+        </div>
+        <form id="student-modal-form" novalidate>
+          <div class="field">
+            <label for="sm-reg">Register Number / ID</label>
+            <input id="sm-reg" class="input uppercase-input" type="text" placeholder="e.g. 927625BAM023" value="${esc(s ? s.regNo : '')}" required />
+          </div>
+          <div class="field">
+            <label for="sm-name">Full Name</label>
+            <input id="sm-name" class="input uppercase-input" type="text" placeholder="e.g. STUDENT NAME" value="${esc(s ? s.name : '')}" required />
+          </div>
+          <div class="field">
+            <label for="sm-role">Role</label>
+            <select id="sm-role" class="select">
+              <option value="student" ${!s || s.role === 'student' ? 'selected' : ''}>Student</option>
+              <option value="admin" ${s && s.role === 'admin' ? 'selected' : ''}>Admin</option>
+            </select>
+          </div>
+          <label class="checkbox-row">
+            <input id="sm-roster" type="checkbox" ${!s || s.inRoster !== false ? 'checked' : ''} />
+            <span>Include in class poll totals (Polled / Unpolled)</span>
+          </label>
+          ${s ? `
+            <label class="checkbox-row">
+              <input id="sm-active" type="checkbox" ${s.active ? 'checked' : ''} />
+              <span>Account active</span>
+            </label>
+          ` : ''}
+          <div class="field mt-8">
+            <label for="sm-pw">${s ? 'Set new password (optional)' : 'Custom password (optional)'}</label>
+            <input id="sm-pw" class="input" type="password" placeholder="${s ? 'Leave blank to keep current password' : 'Leave blank to use Register Number'}" />
+          </div>
+          ${m.error ? `<div class="alert alert-error" role="alert">${esc(m.error)}</div>` : ''}
+          <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" data-close-modal>Cancel</button>
+            <button type="submit" class="btn btn-primary" id="sm-save-btn">${s ? 'Save account' : 'Add student'}</button>
+          </div>
+        </form>
+      `;
+    } else if (m.type === 'bulk-import') {
+      content = `
+        <div class="modal-header">
+          <h2 class="modal-title">Bulk import students</h2>
+          <button type="button" class="btn btn-ghost btn-sm" data-close-modal aria-label="Close">${ICONS.close}</button>
+        </div>
+        <form id="bulk-form" novalidate>
+          <div class="field">
+            <label for="bulk-text">Paste one student per line (RegisterNumber, Name)</label>
+            <textarea id="bulk-text" class="textarea textarea-tall" placeholder="927625BAM023, STUDENT ONE&#10;927625BAM047, STUDENT TWO&#10;927625BAM054, STUDENT THREE"></textarea>
+            <p class="field-hint">Works with Excel/Sheets copy-paste (tab, comma, or space separated). Initial password defaults to each student's Register Number.</p>
+          </div>
+          ${m.error ? `<div class="alert alert-error" role="alert">${esc(m.error)}</div>` : ''}
+          ${m.result ? `<div class="alert alert-success">Added <strong>${m.result.added}</strong> student(s). Skipped <strong>${m.result.skipped}</strong> duplicate(s).${m.result.errors.length ? `<br/>Issues: ${esc(m.result.errors.slice(0, 4).join('; '))}` : ''}</div>` : ''}
+          <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" data-close-modal>Close</button>
+            <button type="submit" class="btn btn-primary" id="bulk-save-btn">Import students</button>
+          </div>
+        </form>
+      `;
+    } else if (m.type === 'confirm-delete-student') {
+      content = `
+        <div class="modal-header">
+          <h2 class="modal-title">Remove account?</h2>
+          <button type="button" class="btn btn-ghost btn-sm" data-close-modal aria-label="Close">${ICONS.close}</button>
+        </div>
+        <p class="poll-desc">Remove <strong>${esc(m.student.name)}</strong> (<span class="reg-no-text">${esc(m.student.regNo)}</span>) and their responses?</p>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-close-modal>Cancel</button>
+          <button type="button" class="btn btn-danger" id="confirm-del-student-btn">Remove account</button>
+        </div>
+      `;
+    }
+
+    modalRoot.innerHTML = `<div class="modal-backdrop" id="modal-backdrop"><div class="modal" role="dialog" aria-modal="true">${content}</div></div>`;
+    document.getElementById('modal-backdrop').addEventListener('click', (e) => {
+      if (e.target.id === 'modal-backdrop') closeModal();
+    });
+    modalRoot.querySelectorAll('[data-close-modal]').forEach((b) => b.addEventListener('click', closeModal));
+    bindModalHandlers(m);
+  }
+
+  function syncPollModalDraft() {
+    const m = state.modal;
+    if (!m || m.type !== 'poll-form') return;
+    const t = document.getElementById('pm-title');
+    const d = document.getElementById('pm-desc');
+    const dl = document.getElementById('pm-deadline');
+    const ml = document.getElementById('pm-multi');
+    if (t) m.title = t.value;
+    if (d) m.description = d.value;
+    if (dl) m.deadline = dl.value;
+    if (ml) m.allowMultiple = ml.checked;
+    modalRoot.querySelectorAll('[data-opt-idx]').forEach((inp) => {
+      const idx = Number(inp.dataset.optIdx);
+      if (m.options[idx]) m.options[idx][inp.dataset.optField] = inp.value;
+    });
+  }
+
+  function bindModalHandlers(m) {
+    if (m.type === 'poll-form') {
+      document.getElementById('pm-add-opt-btn').addEventListener('click', () => {
+        syncPollModalDraft();
+        m.options.push({ id: null, label: '', limit: '' });
+        renderModal();
+      });
+      modalRoot.querySelectorAll('[data-remove-opt]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          syncPollModalDraft();
+          if (m.options.length > 2) m.options.splice(Number(btn.dataset.removeOpt), 1);
+          renderModal();
+        });
+      });
+      document.getElementById('poll-modal-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        syncPollModalDraft();
+        m.error = '';
+        const payload = {
+          title: m.title,
+          description: m.description,
+          allowMultiple: m.allowMultiple,
+          deadline: m.deadline ? new Date(m.deadline).toISOString() : null,
+          options: m.options.map((o) => ({ id: o.id || undefined, label: o.label, limit: o.limit === '' ? null : Number(o.limit) }))
+        };
+        document.getElementById('pm-save-btn').disabled = true;
+        try {
+          if (m.editingId) {
+            await api('PUT', `/api/admin/polls/${encodeURIComponent(m.editingId)}`, payload);
+            toast('Poll updated!', 'success');
+          } else {
+            await api('POST', '/api/admin/polls', payload);
+            toast('Poll published!', 'success');
+            state.adminPollFilter = 'open';
+          }
+          state.modal = null;
+          await refreshAuthedData();
+          render();
+        } catch (err) {
+          m.error = err.message;
+          renderModal();
+        }
+      });
+    } else if (m.type === 'admin-vote') {
+      modalRoot.querySelectorAll('[data-av-opt]').forEach((inp) => {
+        inp.addEventListener('change', () => {
+          if (m.poll.allowMultiple) {
+            const set = new Set(m.selected);
+            if (inp.checked) set.add(inp.value); else set.delete(inp.value);
+            m.selected = [...set];
+          } else {
+            m.selected = [inp.value];
+          }
+          renderModal();
+        });
+      });
+      document.getElementById('av-save-btn').addEventListener('click', async () => {
+        try {
+          await api('POST', `/api/polls/${encodeURIComponent(m.poll.id)}/respond`, { optionIds: m.selected });
+          state.modal = null;
+          await refreshAuthedData();
+          toast('Your vote has been recorded!', 'success');
+          render();
+        } catch (err) {
+          m.error = err.message;
+          renderModal();
+        }
+      });
+    } else if (m.type === 'confirm-delete-poll') {
+      document.getElementById('confirm-del-poll-btn').addEventListener('click', async () => {
+        try {
+          await api('DELETE', `/api/admin/polls/${encodeURIComponent(m.poll.id)}`);
+          state.modal = null;
+          await refreshAuthedData();
+          toast('Poll deleted.');
+          render();
+        } catch (err) {
+          toast(err.message, 'error');
+          closeModal();
+        }
+      });
+    } else if (m.type === 'student-form') {
+      document.getElementById('student-modal-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        m.error = '';
+        const activeEl = document.getElementById('sm-active');
+        const payload = {
+          regNo: document.getElementById('sm-reg').value.trim().toUpperCase(),
+          name: document.getElementById('sm-name').value.trim().toUpperCase(),
+          role: document.getElementById('sm-role').value,
+          inRoster: document.getElementById('sm-roster').checked,
+          password: document.getElementById('sm-pw').value || undefined
+        };
+        if (activeEl) payload.active = activeEl.checked;
+        document.getElementById('sm-save-btn').disabled = true;
+        try {
+          if (m.student) {
+            await api('PUT', `/api/admin/students/${encodeURIComponent(m.student.id)}`, payload);
+            toast('Account updated!', 'success');
+          } else {
+            await api('POST', '/api/admin/students', payload);
+            toast('Student added!', 'success');
+          }
+          state.modal = null;
+          await refreshAuthedData();
+          render();
+        } catch (err) {
+          m.error = err.message;
+          renderModal();
+        }
+      });
+    } else if (m.type === 'bulk-import') {
+      document.getElementById('bulk-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        m.error = '';
+        document.getElementById('bulk-save-btn').disabled = true;
+        try {
+          m.result = await api('POST', '/api/admin/students/bulk', { text: document.getElementById('bulk-text').value });
+          await refreshAuthedData();
+          render();
+        } catch (err) {
+          m.error = err.message;
+          renderModal();
+        }
+      });
+    } else if (m.type === 'confirm-delete-student') {
+      document.getElementById('confirm-del-student-btn').addEventListener('click', async () => {
+        try {
+          await api('DELETE', `/api/admin/students/${encodeURIComponent(m.student.id)}`);
+          state.modal = null;
+          await refreshAuthedData();
+          toast('Account removed.');
+          render();
+        } catch (err) {
+          toast(err.message, 'error');
+          closeModal();
+        }
+      });
+    }
+  }
+
+  init();
+})();
