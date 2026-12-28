@@ -45,7 +45,7 @@ const TRUST_PROXY = process.env.TRUST_PROXY === 'true' || IS_PROD;
 
 const COOKIE_NAME = 'cp_session';
 const MAX_BODY_BYTES = 1024 * 1024; // 1 MB
-const STORE_VERSION = 2;
+const STORE_VERSION = 3;
 
 // ---------------------------------------------------------------------------
 // Class Roster (2025 BAM — 59 named students + ELANKEERTHANA admin)
@@ -509,6 +509,7 @@ function sanitizeUserSelf(user) {
     name: user.name,
     role: user.role,
     inRoster: user.inRoster !== false,
+    mustChangePassword: Boolean(user.usingDefaultPassword),
     usingDefaultPassword: Boolean(user.usingDefaultPassword),
     createdAt: user.createdAt
   };
@@ -523,6 +524,7 @@ function sanitizeUserAdmin(user) {
     role: user.role,
     inRoster: user.inRoster !== false,
     active: Boolean(user.active),
+    mustChangePassword: Boolean(user.usingDefaultPassword),
     usingDefaultPassword: Boolean(user.usingDefaultPassword),
     createdAt: user.createdAt
   };
@@ -824,6 +826,32 @@ async function handleApi(req, res, pathname) {
     return sendJson(res, 200, { user: sanitizeUserSelf(auth.user) });
   }
 
+  // Mandatory first-login password setup
+  if (method === 'POST' && pathname === '/api/auth/set-initial-password') {
+    const body = await readJsonBody(req);
+    if (!auth.user.usingDefaultPassword) {
+      return sendJson(res, 400, { error: 'Password has already been changed.' });
+    }
+    const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
+    if (newPassword.length < 6 || newPassword.length > 128) {
+      return sendJson(res, 400, { error: 'New password must be between 6 and 128 characters.' });
+    }
+    const normPw = normalizeRegNo(newPassword);
+    if (normPw === auth.user.regNo || (auth.user.aliases || []).includes(normPw)) {
+      return sendJson(res, 400, { error: 'Your new password must be different from your Register Number / Admin ID.' });
+    }
+    auth.user.passwordHash = hashPassword(newPassword);
+    auth.user.aliasPasswordHashes = [];
+    auth.user.usingDefaultPassword = false;
+    revokeUserSessions(auth.user.id, auth.hash);
+    saveStore();
+    return sendJson(res, 200, { ok: true, user: sanitizeUserSelf(auth.user), message: 'Password saved!' });
+  }
+
+  if (auth.user.usingDefaultPassword) {
+    return sendJson(res, 403, { error: 'Please set a new password before continuing.', code: 'PASSWORD_CHANGE_REQUIRED' });
+  }
+
   // Optional: Change own password
   if (method === 'POST' && pathname === '/api/auth/change-password') {
     const body = await readJsonBody(req);
@@ -832,8 +860,12 @@ async function handleApi(req, res, pathname) {
     if (!verifyUserPassword(auth.user, currentPassword)) {
       return sendJson(res, 400, { error: 'Your current password is incorrect.' });
     }
-    if (newPassword.length < 4 || newPassword.length > 128) {
-      return sendJson(res, 400, { error: 'New password must be between 4 and 128 characters.' });
+    if (newPassword.length < 6 || newPassword.length > 128) {
+      return sendJson(res, 400, { error: 'New password must be between 6 and 128 characters.' });
+    }
+    const normPw = normalizeRegNo(newPassword);
+    if (normPw === auth.user.regNo || (auth.user.aliases || []).includes(normPw)) {
+      return sendJson(res, 400, { error: 'Your new password must be different from your Register Number / Admin ID.' });
     }
     auth.user.passwordHash = hashPassword(newPassword);
     auth.user.aliasPasswordHashes = [];

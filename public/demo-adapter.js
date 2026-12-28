@@ -7,8 +7,8 @@
 (function () {
   'use strict';
 
-  const STORAGE_KEY = 'classpoll_bam_store_v2';
-  const SESSION_KEY = 'classpoll_bam_session_v2';
+  const STORAGE_KEY = 'classpoll_bam_store_v3';
+  const SESSION_KEY = 'classpoll_bam_session_v3';
 
   const INITIAL_ROSTER = [
     ['927625BAM001', 'ABINIVESH D'],
@@ -177,7 +177,7 @@
       }
     ];
 
-    return { meta: { version: 2 }, users, polls, responses: [] };
+    return { meta: { version: 3 }, users, polls, responses: [] };
   }
 
   let mem = null;
@@ -188,7 +188,7 @@
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
         mem = JSON.parse(raw);
-        if (mem && mem.meta && mem.meta.version === 2) return mem;
+        if (mem && mem.meta && mem.meta.version === 3) return mem;
       }
     } catch { /* ignore */ }
     mem = seedStore();
@@ -245,11 +245,11 @@
   }
 
   function sanitizeSelf(u) {
-    return { id: u.id, regNo: u.regNo, aliases: u.aliases || [], name: u.name, role: u.role, inRoster: u.inRoster !== false, usingDefaultPassword: Boolean(u.usingDefaultPassword), createdAt: u.createdAt };
+    return { id: u.id, regNo: u.regNo, aliases: u.aliases || [], name: u.name, role: u.role, inRoster: u.inRoster !== false, mustChangePassword: Boolean(u.usingDefaultPassword), usingDefaultPassword: Boolean(u.usingDefaultPassword), createdAt: u.createdAt };
   }
 
   function sanitizeAdmin(u) {
-    return { id: u.id, regNo: u.regNo, aliases: u.aliases || [], name: u.name, role: u.role, inRoster: u.inRoster !== false, active: Boolean(u.active), usingDefaultPassword: Boolean(u.usingDefaultPassword), createdAt: u.createdAt };
+    return { id: u.id, regNo: u.regNo, aliases: u.aliases || [], name: u.name, role: u.role, inRoster: u.inRoster !== false, active: Boolean(u.active), mustChangePassword: Boolean(u.usingDefaultPassword), usingDefaultPassword: Boolean(u.usingDefaultPassword), createdAt: u.createdAt };
   }
 
   function serializePoll(s, poll, user) {
@@ -369,9 +369,32 @@
 
     if (method === 'GET' && path === '/api/auth/me') return { user: sanitizeSelf(user) };
 
+    if (method === 'POST' && path === '/api/auth/set-initial-password') {
+      if (!user.usingDefaultPassword) fail(400, 'Password has already been changed.');
+      const newPw = typeof body.newPassword === 'string' ? body.newPassword : '';
+      if (newPw.length < 6) fail(400, 'New password must be at least 6 characters long.');
+      const normPw = normReg(newPw);
+      if (normPw === user.regNo || (user.aliases || []).includes(normPw)) {
+        fail(400, 'Your new password must be different from your Register Number / Admin ID.');
+      }
+      user.passwordHash = makeHash(newPw);
+      user.aliasPasswordHashes = [];
+      user.usingDefaultPassword = false;
+      saveStore();
+      return { ok: true, user: sanitizeSelf(user), message: 'Password saved!' };
+    }
+
+    if (user.usingDefaultPassword) {
+      fail(403, 'Please set a new password before continuing.');
+    }
+
     if (method === 'POST' && path === '/api/auth/change-password') {
       if (!verifyPw(user, body.currentPassword || '')) fail(400, 'Your current password is incorrect.');
-      if (!body.newPassword || body.newPassword.length < 4) fail(400, 'New password must be at least 4 characters.');
+      if (!body.newPassword || body.newPassword.length < 6) fail(400, 'New password must be at least 6 characters.');
+      const normPw = normReg(body.newPassword);
+      if (normPw === user.regNo || (user.aliases || []).includes(normPw)) {
+        fail(400, 'Your new password must be different from your Register Number / Admin ID.');
+      }
       user.passwordHash = makeHash(body.newPassword);
       user.aliasPasswordHashes = [];
       user.usingDefaultPassword = false;

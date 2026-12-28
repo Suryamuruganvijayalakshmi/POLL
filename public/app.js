@@ -140,6 +140,7 @@
     if (!res.ok) {
       const err = new Error((data && data.error) || `Request failed (${res.status})`);
       err.status = res.status;
+      if (data && data.code) err.code = data.code;
       throw err;
     }
     return data;
@@ -170,7 +171,9 @@
     try {
       const me = await api('GET', '/api/auth/me');
       state.user = me.user;
-      await refreshAuthedData();
+      if (!state.user.mustChangePassword) {
+        await refreshAuthedData();
+      }
     } catch {
       state.user = null;
     }
@@ -178,7 +181,7 @@
   }
 
   async function refreshAuthedData() {
-    if (!state.user) return;
+    if (!state.user || state.user.mustChangePassword) return;
     const pollsData = await api('GET', '/api/polls');
     state.polls = pollsData.polls || [];
     for (const p of state.polls) {
@@ -210,9 +213,99 @@
 
   function render() {
     if (!state.user) renderAuthScreen();
+    else if (state.user.mustChangePassword) renderForcePasswordChangeScreen();
     else renderAppShell();
     renderModal();
     hydrateProgressBars(document);
+  }
+
+  // -------------------------------------------------------------------------
+  // Mandatory First-Login Password Change Screen (cannot be skipped!)
+  // -------------------------------------------------------------------------
+  function renderForcePasswordChangeScreen() {
+    appEl.innerHTML = `
+      <main class="auth-shell">
+        <div class="auth-card">
+          <div class="brand-row">
+            <div class="brand-icon">${ICONS.logo}</div>
+            <div>
+              <h1 class="brand-title">Set your new password</h1>
+              <p class="brand-subtitle">${esc(state.user.name)} · ${esc(state.user.regNo)}</p>
+            </div>
+          </div>
+
+          <div class="alert alert-warning mt-10">
+            <strong>Action required:</strong> Because you signed in with your default password, you must create a new personal password before accessing polls.
+          </div>
+
+          <form id="force-pw-form" novalidate>
+            <div class="field">
+              <label for="fpw-new">New password</label>
+              <input id="fpw-new" class="input" type="password" autocomplete="new-password" placeholder="At least 6 characters (not your ID)" required />
+              <p class="field-hint">Must be at least 6 characters and different from <strong>${esc(state.user.regNo)}</strong>${(state.user.aliases || []).length ? ` and <strong>${esc(state.user.aliases.join(', '))}</strong>` : ''}.</p>
+            </div>
+            <div class="field">
+              <label for="fpw-confirm">Confirm new password</label>
+              <input id="fpw-confirm" class="input" type="password" autocomplete="new-password" placeholder="Re-enter your new password" required />
+            </div>
+            <div id="fpw-error" class="alert alert-error hidden" role="alert"></div>
+            <button type="submit" class="btn btn-primary btn-block" id="fpw-save-btn">Save password &amp; continue</button>
+            <button type="button" class="btn btn-ghost btn-block mt-8" id="fpw-logout-btn">Sign out</button>
+          </form>
+        </div>
+        <p class="auth-privacy-note">You’ll only have to do this once. After saving, you stay signed in on this device.</p>
+      </main>
+    `;
+
+    document.getElementById('force-pw-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const errEl = document.getElementById('fpw-error');
+      const newPassword = document.getElementById('fpw-new').value;
+      const confirmPassword = document.getElementById('fpw-confirm').value;
+      errEl.classList.add('hidden');
+
+      if (newPassword.length < 6) {
+        errEl.textContent = 'New password must be at least 6 characters long.';
+        errEl.classList.remove('hidden');
+        return;
+      }
+      if (newPassword !== confirmPassword) {
+        errEl.textContent = 'The two passwords do not match.';
+        errEl.classList.remove('hidden');
+        return;
+      }
+      const normPw = newPassword.trim().toUpperCase().replace(/\s+/g, '');
+      if (normPw === state.user.regNo || (state.user.aliases || []).includes(normPw)) {
+        errEl.textContent = 'Your new password must be different from your Register Number / Admin ID.';
+        errEl.classList.remove('hidden');
+        return;
+      }
+
+      const btn = document.getElementById('fpw-save-btn');
+      btn.disabled = true;
+      btn.textContent = 'Saving…';
+      try {
+        const data = await api('POST', '/api/auth/set-initial-password', { newPassword });
+        state.user = data.user;
+        state.activeTab = 'open';
+        state.drafts = {};
+        await refreshAuthedData();
+        toast('Password updated! Welcome to ClassPoll.', 'success');
+        render();
+      } catch (err) {
+        errEl.textContent = err.message;
+        errEl.classList.remove('hidden');
+        btn.disabled = false;
+        btn.textContent = 'Save password & continue';
+      }
+    });
+
+    document.getElementById('fpw-logout-btn').addEventListener('click', async () => {
+      try { await api('POST', '/api/auth/logout'); } catch { /* ignore */ }
+      state.user = null;
+      state.authError = '';
+      render();
+    });
   }
 
   // -------------------------------------------------------------------------
@@ -239,7 +332,7 @@
             <div class="field">
               <label for="login-password">Password</label>
               <input id="login-password" class="input" type="password" autocomplete="current-password" placeholder="Same as your Register Number" required />
-              <p class="field-hint">Initial password is your Register Number (you can change it anytime in Account).</p>
+              <p class="field-hint">On your first login, enter your Register Number as password — you’ll be asked to create a new personal password right after.</p>
             </div>
             ${state.authError ? `<div class="alert alert-error" role="alert">${esc(state.authError)}</div>` : ''}
             <button type="submit" class="btn btn-primary btn-block" id="login-submit-btn">Sign in</button>
@@ -279,8 +372,12 @@
         state.user = data.user;
         state.activeTab = 'open';
         state.drafts = {};
-        await refreshAuthedData();
-        toast(`Welcome, ${data.user.name}!`, 'success');
+        if (!state.user.mustChangePassword) {
+          await refreshAuthedData();
+          toast(`Welcome back, ${data.user.name}!`, 'success');
+        } else {
+          toast('First login detected — please set a new password.', 'warning');
+        }
         render();
       } catch (err) {
         state.authError = err.message;
@@ -1095,7 +1192,7 @@
           </div>
           <div class="field">
             <label for="new-pw">New password</label>
-            <input id="new-pw" class="input" type="password" autocomplete="new-password" placeholder="At least 4 characters" required />
+            <input id="new-pw" class="input" type="password" autocomplete="new-password" placeholder="At least 6 characters" required />
           </div>
           <div class="field">
             <label for="confirm-pw">Confirm new password</label>
