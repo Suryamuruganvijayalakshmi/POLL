@@ -278,7 +278,34 @@
   // -------------------------------------------------------------------------
   // Boot & Data Loading (Always uses live backend on http/https!)
   // -------------------------------------------------------------------------
+  function setLoaderStatus(text) {
+    const el = document.getElementById('loader-status');
+    if (el) el.textContent = text;
+  }
+
+  function finishLoaderAndRender(bootStart) {
+    const loader = appEl.querySelector('.lp-loader');
+    const prefersReduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const minVisibleMs = prefersReduced ? 0 : 480;
+    const waitMs = Math.max(0, minVisibleMs - (Date.now() - bootStart));
+
+    if (!loader || prefersReduced) {
+      startLiveSync();
+      render();
+      return;
+    }
+
+    setTimeout(() => {
+      loader.classList.add('is-leaving');
+      setTimeout(() => {
+        startLiveSync();
+        render();
+      }, 280);
+    }, waitMs);
+  }
+
   async function init() {
+    const bootStart = Date.now();
     applyTheme(state.theme);
     try {
       const params = new URLSearchParams(window.location.search);
@@ -290,9 +317,11 @@
 
     if (window.location.protocol === 'file:' && window.ClassPollDemo) {
       state.mode = 'preview';
+      setLoaderStatus('Opening local preview…');
       state.health = await window.ClassPollDemo.request('GET', '/api/health');
     } else {
       state.mode = 'server';
+      setLoaderStatus('Connecting to workspace…');
       try {
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), 8000);
@@ -309,6 +338,7 @@
     }
 
     try {
+      setLoaderStatus('Checking session…');
       const me = await api('GET', '/api/auth/me');
       state.user = me.user;
       state.sessionExpiresAt = me.sessionExpiresAt || null;
@@ -318,12 +348,14 @@
         clearJoinUrlParam();
       }
       if (!state.user.mustChangePassword) {
+        setLoaderStatus('Loading classroom polls…');
         await refreshAuthedData();
       }
     } catch {
       state.user = null;
       state.sessionExpiresAt = null;
       if (state.joinToken) {
+        setLoaderStatus('Opening classroom invite…');
         state.joinLoading = true;
         try {
           const info = await api('GET', `/api/classrooms/join/${encodeURIComponent(state.joinToken)}`);
@@ -337,8 +369,7 @@
         }
       }
     }
-    startLiveSync();
-    render();
+    finishLoaderAndRender(bootStart);
   }
 
   async function refreshAuthedData() {

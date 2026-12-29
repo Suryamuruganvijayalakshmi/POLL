@@ -12,9 +12,14 @@
   <div id="toast-container" class="toast-container" aria-live="polite" aria-atomic="true"></div>
 
   <div id="app" class="app-root">
-    <div class="boot-screen">
-      <div class="spinner" aria-hidden="true"></div>
-      <p>Loading LostPoll…</p>
+    <div class="lp-loader" role="status" aria-live="polite" aria-label="Loading LostPoll">
+      <div class="lp-loader-inner">
+        <div class="lp-loader-mark" aria-hidden="true"><i></i><i></i></div>
+        <div class="lp-loader-brand">LostPoll</div>
+        <div class="lp-loader-parent">by SignBridge</div>
+        <div class="lp-loader-track" aria-hidden="true"><span class="lp-loader-bar"></span></div>
+        <p class="lp-loader-status" id="loader-status">Initializing workspace…</p>
+      </div>
     </div>
   </div>
 

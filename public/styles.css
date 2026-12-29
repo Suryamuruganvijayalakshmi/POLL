@@ -3394,3 +3394,170 @@ html[data-theme="dark"] .lp-product-card:hover {
     transition: none !important;
   }
 }
+
+/* ==========================================================================
+ * LostPoll Branded Loading Screen (Light & Dark, crisp minimal motion)
+ * ========================================================================== */
+
+.lp-loader {
+  position: fixed;
+  inset: 0;
+  z-index: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: var(--backdrop-bg);
+  color: var(--page-text);
+  transition: opacity 0.34s cubic-bezier(0.22, 1, 0.36, 1), transform 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.lp-loader.is-leaving {
+  opacity: 0;
+  transform: scale(0.985);
+  pointer-events: none;
+}
+
+.lp-loader-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 0;
+  animation: lpLoaderEnter 0.48s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.lp-loader-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  width: 60px;
+  height: 42px;
+  border-radius: 12px;
+  background: #0f172a;
+  box-shadow: 0 10px 26px -10px rgba(15, 23, 42, 0.28);
+  margin-bottom: 18px;
+}
+
+html[data-theme="dark"] .lp-loader-mark {
+  background: #f8fafc;
+  box-shadow: 0 12px 30px -10px rgba(0, 0, 0, 0.65);
+}
+
+.lp-loader-mark i {
+  display: block;
+  width: 6px;
+  height: 15px;
+  border-radius: 3px;
+  background: #ffffff;
+  transform-origin: center;
+  animation: lpLoaderBlink 2.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.lp-loader-mark i:last-child {
+  animation-delay: 0.06s;
+}
+
+html[data-theme="dark"] .lp-loader-mark i {
+  background: #0f172a;
+}
+
+.lp-loader-brand {
+  font-family: "Funnel", "Geist", sans-serif;
+  font-size: 30px;
+  font-weight: 800;
+  letter-spacing: -0.035em;
+  line-height: 1.05;
+  color: var(--page-text);
+}
+
+.lp-loader-parent {
+  margin-top: 5px;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--text-mut-t);
+}
+
+.lp-loader-track {
+  position: relative;
+  width: 172px;
+  height: 3px;
+  margin-top: 26px;
+  border-radius: 999px;
+  background: var(--border-t);
+  overflow: hidden;
+}
+
+.lp-loader-bar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 44%;
+  border-radius: 999px;
+  background: #1d4ed8;
+  animation: lpLoaderSlide 1.35s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+}
+
+html[data-theme="dark"] .lp-loader-bar {
+  background: #3b82f6;
+}
+
+.lp-loader-status {
+  margin: 12px 0 0;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--page-muted);
+  letter-spacing: 0.01em;
+}
+
+@keyframes lpLoaderEnter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes lpLoaderBlink {
+  0%, 40%, 48%, 100% {
+    transform: scaleY(1);
+  }
+  44% {
+    transform: scaleY(0.18);
+  }
+  72% {
+    transform: scaleY(0.76);
+  }
+  80% {
+    transform: scaleY(1);
+  }
+}
+
+@keyframes lpLoaderSlide {
+  0% {
+    transform: translate3d(-110%, 0, 0);
+  }
+  100% {
+    transform: translate3d(260%, 0, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lp-loader-inner,
+  .lp-loader-mark i,
+  .lp-loader-bar {
+    animation: none !important;
+  }
+
+  .lp-loader-bar {
+    width: 60%;
+    transform: translate3d(34%, 0, 0);
+  }
+}
