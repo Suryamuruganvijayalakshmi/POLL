@@ -806,6 +806,7 @@
               <span class="lp-nav-parent">SignBridge</span>
             </a>
             <nav class="lp-nav-links" aria-label="Primary">
+              <a href="#launch-film">Film</a>
               <a href="#how-it-works">Capabilities</a>
               <a href="#products">Products</a>
               <a href="#contact">Contact</a>
@@ -828,7 +829,7 @@
               </p>
               <div class="lp-hero-actions">
                 <button type="button" class="lp-btn-ink" id="hero-create-cls-btn">Create a classroom</button>
-                <a class="lp-btn-outline" href="#products">View SignBridge products</a>
+                <button type="button" class="lp-btn-outline" id="hero-watch-film-btn">Watch launch film</button>
               </div>
               <dl class="lp-metrics">
                 <div>
@@ -886,7 +887,34 @@
           </div>
         </section>
 
-        <section class="lp-section" id="how-it-works">
+        <section class="lp-section lp-film-section" id="launch-film">
+          <div class="lp-container">
+            <div class="lp-film-head" data-reveal>
+              <div>
+                <p class="lp-kicker">Launch Film</p>
+                <h2 class="lp-section-title">See LostPoll in action.</h2>
+              </div>
+              <p class="lp-section-sub lp-film-sub">
+                From creating a poll and sharing a WhatsApp invite link to live completion charts and one-tap PDF reports.
+              </p>
+            </div>
+            <div class="lp-film-frame" data-reveal>
+              <video
+                id="lostpoll-launch-video"
+                class="lp-film-video"
+                src="/media/lostpoll-launch-film.mp4"
+                controls
+                playsinline
+                preload="metadata"
+                aria-label="LostPoll by SignBridge launch film"
+              >
+                Your browser does not support embedded video. <a href="/media/lostpoll-launch-film.mp4">Download the launch film</a>.
+              </video>
+            </div>
+          </div>
+        </section>
+
+        <section class="lp-section lp-section-alt" id="how-it-works">
           <div class="lp-container">
             <div class="lp-section-head" data-reveal>
               <p class="lp-kicker">Capabilities</p>
@@ -924,7 +952,7 @@
           </div>
         </section>
 
-        <section class="lp-section lp-section-alt" id="products">
+        <section class="lp-section" id="products">
           <div class="lp-container">
             <div class="lp-section-head" data-reveal>
               <p class="lp-kicker">SignBridge Products</p>
@@ -1080,6 +1108,20 @@
     if (createClsBtn) createClsBtn.addEventListener('click', openCreateModal);
     const heroCreateClsBtn = document.getElementById('hero-create-cls-btn');
     if (heroCreateClsBtn) heroCreateClsBtn.addEventListener('click', openCreateModal);
+
+    const watchFilmBtn = document.getElementById('hero-watch-film-btn');
+    if (watchFilmBtn) {
+      watchFilmBtn.addEventListener('click', () => {
+        const filmSection = document.getElementById('launch-film');
+        const video = document.getElementById('lostpoll-launch-video');
+        if (filmSection) filmSection.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        if (video && typeof video.play === 'function') {
+          setTimeout(() => {
+            video.play().catch(() => { /* user can tap native play control */ });
+          }, 350);
+        }
+      });
+    }
 
     document.getElementById('login-form').addEventListener('submit', async (e) => {
       e.preventDefault();

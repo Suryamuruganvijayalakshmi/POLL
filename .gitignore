@@ -4,6 +4,9 @@ node_modules/
 .wrangler/
 .originkit/
 data/
+
+# Local root media copy (served from /public/media/lostpoll-launch-film.mp4)
+/LostPoll Launch Film.mp4
 *.log
 .DS_Store
 Thumbs.db
