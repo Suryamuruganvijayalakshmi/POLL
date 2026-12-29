@@ -126,7 +126,7 @@
           fCmds.push('0.5 w 0.886 0.910 0.941 RG');
           fCmds.push(`${fmt(MARGIN)} 34 m ${fmt(PAGE_W - MARGIN)} 34 l S`);
           fCmds.push('0.392 0.455 0.545 rg');
-          fCmds.push(`BT /F1 8 Tf 1 0 0 1 ${fmt(MARGIN)} 22 Tm (ClassPoll | 2025 BAM Classroom Polls) Tj ET`);
+          fCmds.push(`BT /F1 8 Tf 1 0 0 1 ${fmt(MARGIN)} 22 Tm (LostPoll by SignBridge | signbridge.click) Tj ET`);
           const pgLabel = `Page ${idx + 1} of ${total}`;
           const px = PAGE_W - MARGIN - pgLabel.length * 8 * 0.51;
           fCmds.push(`BT /F1 8 Tf 1 0 0 1 ${fmt(px)} 22 Tm (${pdfEsc(pgLabel)}) Tj ET`);
@@ -188,7 +188,7 @@
     const bannerH = 66;
     const bannerBottom = PAGE_H - MARGIN - bannerH;
     doc.rect(MARGIN, bannerBottom, CONTENT_W, bannerH, '#1D4ED8');
-    doc.text(MARGIN + 16, bannerBottom + 44, 'CLASSPOLL - 2025 BAM POLL REPORT', 9, true, '#BFDBFE');
+    doc.text(MARGIN + 16, bannerBottom + 44, 'LOSTPOLL BY SIGNBRIDGE - POLL REPORT', 9, true, '#BFDBFE');
     doc.text(MARGIN + 16, bannerBottom + 23, truncate(poll.title, 62), 16, true, '#FFFFFF');
     const meta = `Status: ${poll.isClosed ? 'Closed' : 'Open'}   |   Generated: ${fmtDate(new Date().toISOString())}${poll.deadline ? `   |   Deadline: ${fmtDate(poll.deadline)}` : ''}`;
     doc.text(MARGIN + 16, bannerBottom + 9, meta, 8.5, false, '#DBEAFE');

@@ -551,10 +551,10 @@
       <main class="auth-shell">
         <div class="auth-card">
           <div class="brand-row">
-            <div class="brand-icon">${ICONS.logo}</div>
+            <span class="lp-mark lp-mark-sm" aria-hidden="true"><i></i><i></i></span>
             <div>
-              <h1 class="brand-title">ClassPoll</h1>
-              <p class="brand-subtitle">Student Classroom Invite</p>
+              <h1 class="brand-title">LostPoll</h1>
+              <p class="brand-subtitle">Student Classroom Invite · by SignBridge</p>
             </div>
           </div>
 
@@ -596,7 +596,7 @@
             </div>
           `}
         </div>
-        <p class="auth-privacy-note">ClassPoll · Separate isolated database tables per classroom</p>
+        <p class="auth-privacy-note">LostPoll by SignBridge · Separate isolated database tables per classroom</p>
       </main>
     `;
 
@@ -664,7 +664,7 @@
             const me = await api('GET', '/api/auth/me');
             state.sessionExpiresAt = me.sessionExpiresAt || null;
           } catch { /* ignore */ }
-          toast(data.message || 'Welcome to ClassPoll!', 'success');
+          toast(data.message || 'Welcome to LostPoll!', 'success');
           render();
         } catch (err) {
           state.joinError = err.message;
@@ -704,7 +704,7 @@
     });
     appEl.querySelectorAll('[data-share-invite-wa]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const msg = `Join *${state.user.classroomName || 'ClassPoll'}* on ClassPoll to vote in classroom polls:\n${btn.dataset.shareInviteWa}`;
+        const msg = `Join *${state.user.classroomName || 'LostPoll'}* on LostPoll (by SignBridge) to vote in classroom polls:\n${btn.dataset.shareInviteWa}`;
         copyText(msg, 'WhatsApp message copied!');
       });
     });
@@ -725,61 +725,259 @@
   }
 
   function renderAuthScreen() {
+    const wordLetters = 'LOSTPOLL'.split('').map((ch) => `<span class="lp-word-char"><span>${ch}</span></span>`).join('');
     appEl.innerHTML = `
-      <div class="auth-theme-bar">${themeToggleButtonHtml('auth-theme-btn')}</div>
-      <main class="auth-shell">
-        <div class="auth-card">
-          <div class="brand-row">
-            <div class="brand-icon">${ICONS.logo}</div>
-            <div>
-              <h1 class="brand-title">ClassPoll</h1>
-              <p class="brand-subtitle">AIML 2025-2029 · Classroom Polls &amp; Sign-ups</p>
-            </div>
-          </div>
+      <div class="lp-landing">
+        <section class="lp-hero" id="top">
+          <div class="lp-word" id="lp-wordmark" aria-hidden="true">${wordLetters}</div>
+          <div class="lp-grain" aria-hidden="true"></div>
 
-          <div class="product-pills">
-            <span class="product-pill">Live Tracking</span>
-            <span class="product-pill">Charts &amp; PDF</span>
-            <span class="product-pill">Multi-Classroom</span>
-          </div>
-
-          <form id="login-form" novalidate>
-            <div class="field">
-              <label for="login-reg">Register Number / Admin ID</label>
-              <input id="login-reg" class="input uppercase-input" type="text" autocomplete="username" placeholder="e.g. 927625BAM001" value="${esc(state.loginRegNo)}" required />
+          <header class="lp-nav">
+            <nav class="lp-nav-links" aria-label="Primary">
+              <a href="#about">About</a>
+              <a href="#features">Features</a>
+              <a href="#signbridge">SignBridge</a>
+            </nav>
+            <a class="lp-nav-brand" href="#top" aria-label="LostPoll home">
+              <span class="lp-mark" aria-hidden="true"><i></i><i></i></span>
+              <span class="lp-nav-brand-text">LostPoll</span>
+            </a>
+            <div class="lp-nav-end">
+              <a href="#contact">Contact</a>
+              ${themeToggleButtonHtml('auth-theme-btn')}
             </div>
-            <div class="field">
-              <label for="login-password">Password</label>
-              <div class="pw-wrap">
-                <input id="login-password" class="input" type="${state.showLoginPw ? 'text' : 'password'}" autocomplete="current-password" placeholder="Enter your password" required />
-                <button type="button" class="pw-toggle" id="pw-toggle-btn">${state.showLoginPw ? 'Hide' : 'Show'}</button>
+          </header>
+
+          <div class="lp-hero-grid">
+            <div class="lp-hero-left">
+              <a class="lp-eyebrow" href="https://signbridge.click" target="_blank" rel="noopener noreferrer">
+                <span class="lp-eyebrow-dot" aria-hidden="true"></span>
+                A SignBridge Product · signbridge.click
+              </a>
+              <h1 class="lp-hero-title">Zero lost votes. Every name accounted for.</h1>
+              <p class="lp-hero-rule">
+                LostPoll replaces messy WhatsApp polls with live polled &amp; unpolled tracking,
+                isolated classroom databases, and instant PDF reports.
+              </p>
+              <div class="lp-hero-actions">
+                <button type="button" class="lp-btn-ink" id="hero-create-cls-btn">+ Create a classroom</button>
+                <a class="lp-btn-outline" href="#features">Explore features</a>
               </div>
             </div>
-            ${state.authError ? `<div class="alert alert-error" role="alert">${esc(state.authError)}</div>` : ''}
-            <button type="submit" class="btn btn-primary btn-block" id="login-submit-btn">Sign in</button>
-          </form>
 
-          <button type="button" class="btn btn-soft btn-block mt-10" id="open-create-cls-btn">+ Create a new classroom</button>
+            <div class="lp-login-card" id="login">
+              <div class="brand-row">
+                <span class="lp-mark lp-mark-sm" aria-hidden="true"><i></i><i></i></span>
+                <div>
+                  <h2 class="brand-title">Sign in to LostPoll</h2>
+                  <p class="brand-subtitle">AIML 2025-2029 · Live Classroom Polling</p>
+                </div>
+              </div>
 
-          <div class="login-help-toggle">
-            <button type="button" class="btn btn-ghost btn-sm" id="toggle-login-help-btn">${state.showLoginHelp ? 'Hide login details' : 'Login details'}</button>
-          </div>
+              <div class="product-pills">
+                <span class="product-pill">Live Tracking</span>
+                <span class="product-pill">Charts &amp; PDF</span>
+                <span class="product-pill">Isolated Tables</span>
+              </div>
 
-          ${state.showLoginHelp ? `
-            <div class="login-details-panel">
-              <div class="login-details-row"><span><strong>Students</strong></span><span>Reg No for ID &amp; initial password</span></div>
-              <div class="login-details-row"><span><strong>Class Admins</strong></span><span>BAM057 · ELANKEERTHANA</span></div>
-              <div class="login-details-row"><span><strong>Session</strong></span><span>30 days (sign out anytime)</span></div>
-              <div class="login-details-row"><span><strong>Approvals</strong></span><span>SURYA V M (BAM057)</span></div>
+              <form id="login-form" novalidate>
+                <div class="field">
+                  <label for="login-reg">Register Number / Admin ID</label>
+                  <input id="login-reg" class="input uppercase-input" type="text" autocomplete="username" placeholder="e.g. 927625BAM001" value="${esc(state.loginRegNo)}" required />
+                </div>
+                <div class="field">
+                  <label for="login-password">Password</label>
+                  <div class="pw-wrap">
+                    <input id="login-password" class="input" type="${state.showLoginPw ? 'text' : 'password'}" autocomplete="current-password" placeholder="Enter your password" required />
+                    <button type="button" class="pw-toggle" id="pw-toggle-btn">${state.showLoginPw ? 'Hide' : 'Show'}</button>
+                  </div>
+                </div>
+                ${state.authError ? `<div class="alert alert-error" role="alert">${esc(state.authError)}</div>` : ''}
+                <button type="submit" class="btn btn-primary btn-block" id="login-submit-btn">Sign in</button>
+              </form>
+
+              <button type="button" class="btn btn-soft btn-block mt-10" id="open-create-cls-btn">+ Create a new classroom</button>
+
+              <div class="login-help-toggle">
+                <button type="button" class="btn btn-ghost btn-sm" id="toggle-login-help-btn">${state.showLoginHelp ? 'Hide login details' : 'Login details'}</button>
+              </div>
+
+              ${state.showLoginHelp ? `
+                <div class="login-details-panel">
+                  <div class="login-details-row"><span><strong>Students</strong></span><span>Reg No for ID &amp; initial password</span></div>
+                  <div class="login-details-row"><span><strong>Class Admins</strong></span><span>BAM057 · ELANKEERTHANA</span></div>
+                  <div class="login-details-row"><span><strong>Session</strong></span><span>30 days (sign out anytime)</span></div>
+                  <div class="login-details-row"><span><strong>Approvals</strong></span><span>SURYA V M (BAM057)</span></div>
+                </div>
+              ` : ''}
             </div>
-          ` : ''}
-        </div>
-        <p class="auth-privacy-note">ClassPoll · Multi-Classroom Polling Platform</p>
-      </main>
+          </div>
+        </section>
+
+        <section class="lp-section" id="about">
+          <div class="lp-container">
+            <div class="lp-section-head">
+              <span class="lp-kicker">About LostPoll</span>
+              <h2 class="lp-section-title">Built to stop chasing missing votes in group chats.</h2>
+              <p class="lp-section-sub">
+                Group chat polls show totals, never the missing names. LostPoll gives classrooms, clubs,
+                and teams a dedicated polling workspace where every member is tracked cleanly in real time —
+                engineered under <strong>SignBridge</strong> alongside our hardware and cloud products.
+              </p>
+            </div>
+            <div class="lp-feature-grid" id="features">
+              <article class="lp-feature-card">
+                <span class="lp-feature-num">01</span>
+                <h3>Isolated classroom tables</h3>
+                <p>Every approved classroom receives 4 separate physical PostgreSQL tables in Supabase so one class can never read or overwrite another.</p>
+              </article>
+              <article class="lp-feature-card">
+                <span class="lp-feature-num">02</span>
+                <h3>Polled &amp; unpolled lists</h3>
+                <p>See exact headcount, who responded, and who is still missing in two separate searchable lists with one-tap WhatsApp copy.</p>
+              </article>
+              <article class="lp-feature-card">
+                <span class="lp-feature-num">03</span>
+                <h3>Student invite links</h3>
+                <p>Admins share a single invite link from their dashboard so students self-register directly into their classroom — and rotate links anytime.</p>
+              </article>
+              <article class="lp-feature-card">
+                <span class="lp-feature-num">04</span>
+                <h3>Live charts &amp; PDF reports</h3>
+                <p>High-DPI completion donut charts and option bar graphs inside the app, plus crisp one-click vector A4 PDF exports for faculty records.</p>
+              </article>
+              <article class="lp-feature-card">
+                <span class="lp-feature-num">05</span>
+                <h3>30-day secure sessions</h3>
+                <p>PBKDF2 password hashing, mandatory password change on first login, strict 30-day session expiry, and instant admin role promotion.</p>
+              </article>
+              <article class="lp-feature-card">
+                <span class="lp-feature-num">06</span>
+                <h3>Real-time auto sync</h3>
+                <p>Counts, graphs, polled/unpolled lists, and Super Admin classroom approvals refresh automatically in the background.</p>
+              </article>
+            </div>
+          </div>
+        </section>
+
+        <section class="lp-section lp-section-alt" id="signbridge">
+          <div class="lp-container">
+            <div class="lp-section-head">
+              <span class="lp-kicker">SignBridge Ecosystem</span>
+              <h2 class="lp-section-title">One studio. Connected products.</h2>
+              <p class="lp-section-sub">
+                LostPoll is part of <strong>SignBridge</strong> — building digital bridges between ideas and innovation
+                across NFC identity hardware, live collaboration tools, and intelligent software systems.
+              </p>
+            </div>
+            <div class="lp-product-grid">
+              <article class="lp-product-card">
+                <div>
+                  <div class="lp-product-card-top">
+                    <span class="lp-product-tag lp-product-tag-live">Active · You are here</span>
+                    <span class="lp-feature-num">POLLING</span>
+                  </div>
+                  <h3 class="lp-product-name">LostPoll</h3>
+                  <p class="lp-product-desc">Real-time classroom and team polling with isolated per-classroom databases, student invite links, live completion graphs, and instant PDF reports.</p>
+                </div>
+                <a class="lp-product-link" href="#login">Sign in to LostPoll →</a>
+              </article>
+
+              <article class="lp-product-card">
+                <div>
+                  <div class="lp-product-card-top">
+                    <span class="lp-product-tag lp-product-tag-live">Live Product</span>
+                    <span class="lp-feature-num">NFC HARDWARE</span>
+                  </div>
+                  <h3 class="lp-product-name">SignTap</h3>
+                  <p class="lp-product-desc">Laser-engraved NTAG216 NFC smart cards. Tap any smartphone to share your verified digital identity, portfolio, and contact card instantly with zero app required.</p>
+                </div>
+                <a class="lp-product-link" href="https://nfc.signbridge.click" target="_blank" rel="noopener noreferrer">Visit nfc.signbridge.click →</a>
+              </article>
+
+              <article class="lp-product-card">
+                <div>
+                  <div class="lp-product-card-top">
+                    <span class="lp-product-tag">Platform</span>
+                    <span class="lp-feature-num">AGRI-TECH</span>
+                  </div>
+                  <h3 class="lp-product-name">FarmCargo</h3>
+                  <p class="lp-product-desc">Agricultural procurement intelligence platform connecting producers, logistics, and market decisions under the SignBridge ecosystem.</p>
+                </div>
+                <a class="lp-product-link" href="https://signbridge.click" target="_blank" rel="noopener noreferrer">Explore at signbridge.click →</a>
+              </article>
+
+              <article class="lp-product-card">
+                <div>
+                  <div class="lp-product-card-top">
+                    <span class="lp-product-tag">Studio</span>
+                    <span class="lp-feature-num">AI · CLOUD · IOT</span>
+                  </div>
+                  <h3 class="lp-product-name">SignBridge Studio</h3>
+                  <p class="lp-product-desc">Custom full-stack web applications, AI automation pipelines, cloud infrastructure, and embedded IoT products designed from concept to launch.</p>
+                </div>
+                <a class="lp-product-link" href="https://signbridge.click" target="_blank" rel="noopener noreferrer">Visit signbridge.click →</a>
+              </article>
+            </div>
+          </div>
+        </section>
+
+        <footer class="lp-contact-band" id="contact">
+          <div class="lp-container">
+            <div class="lp-contact-grid">
+              <div>
+                <span class="lp-kicker">Contact SignBridge</span>
+                <h2 class="lp-contact-title">Bring LostPoll or SignTap to your campus.</h2>
+                <p class="lp-contact-sub">
+                  Need a custom classroom setup, NFC smart cards for your college or startup, or want to collaborate
+                  with SignBridge? Reach out directly.
+                </p>
+              </div>
+              <div class="lp-contact-cards">
+                <a class="lp-contact-item" href="https://signbridge.click" target="_blank" rel="noopener noreferrer">
+                  <div><span>Main Website</span><br /><strong>signbridge.click</strong></div>
+                  <span>Open →</span>
+                </a>
+                <a class="lp-contact-item" href="https://nfc.signbridge.click" target="_blank" rel="noopener noreferrer">
+                  <div><span>SignTap NFC Cards</span><br /><strong>nfc.signbridge.click</strong></div>
+                  <span>Open →</span>
+                </a>
+                <a class="lp-contact-item" href="mailto:signbridge.aiauto@gmail.com">
+                  <div><span>Email</span><br /><strong class="allow-select">signbridge.aiauto@gmail.com</strong></div>
+                  <span>Mail →</span>
+                </a>
+                <a class="lp-contact-item" href="tel:+919842253267">
+                  <div><span>Phone / WhatsApp</span><br /><strong class="allow-select">+91 98422 53267</strong></div>
+                  <span>Call →</span>
+                </a>
+              </div>
+            </div>
+            <div class="lp-footer-bottom">
+              <span>© 2026 SignBridge · LostPoll. Building digital bridges between ideas and innovation.</span>
+              <span>
+                <a href="https://signbridge.click" target="_blank" rel="noopener noreferrer">signbridge.click</a>
+                ·
+                <a href="https://nfc.signbridge.click" target="_blank" rel="noopener noreferrer">SignTap</a>
+              </span>
+            </div>
+          </div>
+        </footer>
+      </div>
     `;
 
     const authThemeBtn = document.getElementById('auth-theme-btn');
     if (authThemeBtn) authThemeBtn.addEventListener('click', toggleTheme);
+
+    // Subtle cursor parallax on the giant LOSTPOLL wall wordmark (Errand Hero feel)
+    const heroEl = appEl.querySelector('.lp-hero');
+    const wordEl = document.getElementById('lp-wordmark');
+    if (heroEl && wordEl) {
+      heroEl.addEventListener('pointermove', (e) => {
+        const dx = (e.clientX / window.innerWidth - 0.5) * -22;
+        const dy = (e.clientY / window.innerHeight - 0.5) * -10;
+        wordEl.style.transform = `translate3d(${dx.toFixed(1)}px, calc(-8% + ${dy.toFixed(1)}px), 0)`;
+      }, { passive: true });
+    }
 
     const pwToggle = document.getElementById('pw-toggle-btn');
     if (pwToggle) {
@@ -803,13 +1001,14 @@
       });
     }
 
+    const openCreateModal = () => {
+      state.modal = { type: 'create-classroom', error: '', successMsg: '' };
+      renderModal();
+    };
     const createClsBtn = document.getElementById('open-create-cls-btn');
-    if (createClsBtn) {
-      createClsBtn.addEventListener('click', () => {
-        state.modal = { type: 'create-classroom', error: '', successMsg: '' };
-        renderModal();
-      });
-    }
+    if (createClsBtn) createClsBtn.addEventListener('click', openCreateModal);
+    const heroCreateClsBtn = document.getElementById('hero-create-cls-btn');
+    if (heroCreateClsBtn) heroCreateClsBtn.addEventListener('click', openCreateModal);
 
     document.getElementById('login-form').addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -890,10 +1089,10 @@
       <header class="topbar">
         <div class="topbar-inner">
           <div class="brand-row">
-            <div class="brand-icon brand-icon-sm">${ICONS.logo}</div>
+            <span class="lp-mark lp-mark-sm" aria-hidden="true"><i></i><i></i></span>
             <div>
-              <div class="brand-title">ClassPoll</div>
-              <div class="brand-cls-tag">${esc(state.user.classroomName || 'AIML 2025-2029')}</div>
+              <div class="brand-title">LostPoll</div>
+              <div class="brand-cls-tag">${esc(state.user.classroomName || 'AIML 2025-2029')} · by SignBridge</div>
             </div>
           </div>
           <div class="topbar-user">
@@ -917,7 +1116,7 @@
 
       <main class="main-content">
         ${bodyHtml}
-        <footer class="product-footer">ClassPoll · Classroom Polls &amp; Sign-ups · 30-day secure sessions</footer>
+        <footer class="product-footer">LostPoll by SignBridge · <a href="https://signbridge.click" target="_blank" rel="noopener noreferrer">signbridge.click</a> · <a href="https://nfc.signbridge.click" target="_blank" rel="noopener noreferrer">SignTap</a></footer>
       </main>
 
       <nav class="bottom-nav" aria-label="Mobile navigation">
