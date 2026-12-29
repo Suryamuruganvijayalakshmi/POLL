@@ -7,10 +7,23 @@
 (function () {
   'use strict';
 
-  const STORAGE_KEY = 'classpoll_bam_store_v7';
-  const SESSION_KEY = 'classpoll_bam_session_v7';
+  const STORAGE_KEY = 'classpoll_bam_store_v8';
+  const SESSION_KEY = 'classpoll_bam_session_v8';
   const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
   const ADMIN_DEFAULT_PW = 'AIML@2029';
+
+  function makeJoinToken() {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    let out = '';
+    for (let i = 0; i < 8; i++) out += chars[Math.floor(Math.random() * chars.length)];
+    return out;
+  }
+
+  function makeTablePrefix(name, section) {
+    const base = `${name || 'cls'}_${section || ''}`.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+    const safeBase = /^[a-z]/.test(base) ? base : `c_${base}`;
+    return `${safeBase.slice(0, 24)}_${randomHex(2)}`;
+  }
 
   const INITIAL_ROSTER = [
     ['927625BAM001', 'ABINIVESH D'],
@@ -154,10 +167,10 @@
     });
 
     const classrooms = [
-      { id: 'cls_aiml_2025_2029', name: 'AIML 2025-2029', section: 'BAM', code: 'AIML-2025-2029', status: 'approved', requestedByName: 'SURYA V M', requestedByRegNo: '927625BAM057', createdAt: nowIso }
+      { id: 'cls_aiml_2025_2029', name: 'AIML 2025-2029', section: 'BAM', code: 'AIML-2025-2029', joinToken: 'AIML2025', tablePrefix: 'aiml_2025_2029', status: 'approved', requestedByName: 'SURYA V M', requestedByRegNo: '927625BAM057', createdAt: nowIso }
     ];
 
-    return { meta: { version: 7 }, classrooms, users, polls: [], responses: [] };
+    return { meta: { version: 8 }, classrooms, users, polls: [], responses: [] };
   }
 
   let mem = null;
@@ -168,7 +181,7 @@
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
         mem = JSON.parse(raw);
-        if (mem && mem.meta && mem.meta.version === 7) return mem;
+        if (mem && mem.meta && mem.meta.version === 8) return mem;
       }
     } catch { /* ignore */ }
     mem = seedStore();
@@ -222,20 +235,29 @@
     return norm === u.regNo || (u.aliases || []).includes(norm);
   }
 
-  function roster(s) {
-    return s.users.filter((u) => u.active && u.inRoster !== false).sort((a, b) => a.regNo.localeCompare(b.regNo));
+  function roster(s, classroomId = 'cls_aiml_2025_2029') {
+    return s.users
+      .filter((u) => (u.classroomId || 'cls_aiml_2025_2029') === classroomId && u.active && u.inRoster !== false)
+      .sort((a, b) => a.regNo.localeCompare(b.regNo));
   }
 
   function isClosed(p) {
     return p.status !== 'open' || Boolean(p.deadline && Date.parse(p.deadline) <= Date.now());
   }
 
+  function getClassroom(s, classroomId) {
+    return (s.classrooms || []).find((c) => c.id === (classroomId || 'cls_aiml_2025_2029')) || (s.classrooms || [])[0] || null;
+  }
+
   function sanitizeSelf(u, cls) {
+    const c = cls || { id: u.classroomId || 'cls_aiml_2025_2029', name: 'AIML 2025-2029', section: 'BAM', joinToken: 'AIML2025', tablePrefix: 'aiml_2025_2029' };
     return {
       id: u.id,
-      classroomId: u.classroomId || 'cls_aiml_2025_2029',
-      classroomName: cls ? cls.name : 'AIML 2025-2029',
-      classroomSection: cls ? cls.section || '' : 'BAM',
+      classroomId: c.id,
+      classroomName: c.name,
+      classroomSection: c.section || '',
+      classroomTablePrefix: c.tablePrefix || 'aiml_2025_2029',
+      joinToken: u.role === 'admin' ? (c.joinToken || '') : null,
       regNo: u.regNo,
       aliases: u.aliases || [],
       name: u.name,
@@ -253,7 +275,8 @@
   }
 
   function serializePoll(s, poll, user) {
-    const students = roster(s);
+    const clsId = poll.classroomId || user.classroomId || 'cls_aiml_2025_2029';
+    const students = roster(s, clsId);
     const sIds = new Set(students.map((u) => u.id));
     const counts = {};
     const polledIds = new Set();
@@ -290,7 +313,7 @@
   }
 
   function buildParticipants(s, poll, includeChoices) {
-    const students = roster(s);
+    const students = roster(s, poll.classroomId || 'cls_aiml_2025_2029');
     const sMap = new Map(students.map((u) => [u.id, u]));
     const optMap = new Map(poll.options.map((o) => [o.id, o]));
     const byUser = new Map();
@@ -346,6 +369,32 @@
       return { ok: true, mode: 'preview', className: '2025 BAM', totalStudents: roster(s).length };
     }
 
+    const joinM = path.match(/^\/api\/classrooms\/join\/([^/]+)$/);
+    if (joinM && method === 'GET') {
+      const token = normReg(decodeURIComponent(joinM[1]));
+      const cls = (s.classrooms || []).find((c) => c.joinToken === token && c.status === 'approved');
+      if (!cls) fail(404, 'This classroom invite link is invalid or expired.');
+      return { classroom: { id: cls.id, name: cls.name, section: cls.section || '', code: cls.code } };
+    }
+    if (joinM && method === 'POST') {
+      const token = normReg(decodeURIComponent(joinM[1]));
+      const cls = (s.classrooms || []).find((c) => c.joinToken === token && c.status === 'approved');
+      if (!cls) fail(404, 'This classroom invite link is invalid or expired.');
+      const regNo = normReg(body.regNo || '');
+      const name = (body.name || '').trim().toUpperCase();
+      const pw = body.password || '';
+      if (regNo.length < 3) fail(400, 'Register Number must be 3–40 characters.');
+      if (name.length < 2) fail(400, 'Full Name must be 2–100 characters.');
+      if (pw.length < 6) fail(400, 'Password must be at least 6 characters.');
+      if (normReg(pw) === regNo) fail(400, 'Please choose a password different from your Register Number.');
+      if (findUser(s, regNo)) fail(409, `Register Number "${regNo}" is already registered. Please sign in instead.`);
+      const stu = { id: genId('usr'), classroomId: cls.id, regNo, aliases: [], name, role: 'student', isSuperAdmin: false, inRoster: true, active: true, passwordHash: makeHash(pw), mustChangePassword: false, hasCustomPassword: true, createdAt: new Date().toISOString() };
+      s.users.push(stu);
+      saveStore();
+      setSession(stu.id);
+      return { ok: true, user: sanitizeSelf(stu, cls), message: `Welcome to ${cls.name}!` };
+    }
+
     if (method === 'POST' && path === '/api/classrooms/request') {
       const name = (body.name || '').trim();
       const adminReg = normReg(body.adminRegNo || '');
@@ -354,7 +403,8 @@
       }
       if (findUser(s, adminReg)) fail(409, `"${adminReg}" is already registered.`);
       const clsId = genId('cls');
-      s.classrooms.push({ id: clsId, name, section: (body.section || '').trim().toUpperCase(), code: clsId.toUpperCase(), status: 'pending', requestedByName: body.adminName.trim().toUpperCase(), requestedByRegNo: adminReg, createdAt: new Date().toISOString() });
+      const section = (body.section || '').trim().toUpperCase();
+      s.classrooms.push({ id: clsId, name, section, code: clsId.toUpperCase(), joinToken: makeJoinToken(), tablePrefix: makeTablePrefix(name, section), status: 'pending', requestedByName: body.adminName.trim().toUpperCase(), requestedByRegNo: adminReg, createdAt: new Date().toISOString() });
       s.users.push({ id: genId('usr'), classroomId: clsId, regNo: adminReg, aliases: [], name: body.adminName.trim().toUpperCase(), role: 'admin', isSuperAdmin: false, inRoster: false, active: false, passwordHash: makeHash(body.password), mustChangePassword: false, hasCustomPassword: true, createdAt: new Date().toISOString() });
       saveStore();
       return { ok: true, message: `Classroom "${name}" requested! Waiting for SURYA V M (BAM057) approval.` };
@@ -371,7 +421,7 @@
           : 'Register Number or password is incorrect. (Students: use Register Number for both ID and password.)');
       }
       setSession(user.id);
-      return { user: sanitizeSelf(user) };
+      return { user: sanitizeSelf(user, getClassroom(s, user.classroomId)) };
     }
 
     if (method === 'POST' && path === '/api/auth/logout') {
@@ -382,9 +432,11 @@
     const sess = getSession();
     const user = sess ? s.users.find((u) => u.id === sess.userId && u.active) : null;
     if (!user) fail(401, 'Please sign in to continue.');
+    const userClsId = user.classroomId || 'cls_aiml_2025_2029';
+    const userCls = getClassroom(s, userClsId);
 
     if (method === 'GET' && path === '/api/auth/me') {
-      return { user: sanitizeSelf(user), sessionExpiresAt: new Date(sess.expiresAt).toISOString() };
+      return { user: sanitizeSelf(user, userCls), sessionExpiresAt: new Date(sess.expiresAt).toISOString() };
     }
 
     const mustChange = Boolean(user.mustChangePassword || !user.passwordHash);
@@ -400,7 +452,7 @@
       user.mustChangePassword = false;
       user.hasCustomPassword = true;
       saveStore();
-      return { ok: true, user: sanitizeSelf(user), message: 'Password updated! Welcome to ClassPoll.' };
+      return { ok: true, user: sanitizeSelf(user, userCls), message: 'Password updated! Welcome to ClassPoll.' };
     }
 
     if (mustChange) fail(403, 'Please set a new password before continuing.');
@@ -415,11 +467,11 @@
       user.mustChangePassword = false;
       user.hasCustomPassword = true;
       saveStore();
-      return { ok: true, user: sanitizeSelf(user), message: 'Password updated successfully.' };
+      return { ok: true, user: sanitizeSelf(user, userCls), message: 'Password updated successfully.' };
     }
 
     if (method === 'GET' && path === '/api/polls') {
-      const polls = s.polls.slice().sort((a, b) => {
+      const polls = s.polls.filter((p) => (p.classroomId || 'cls_aiml_2025_2029') === userClsId).slice().sort((a, b) => {
         const ac = isClosed(a) ? 1 : 0; const bc = isClosed(b) ? 1 : 0;
         if (ac !== bc) return ac - bc;
         return Date.parse(b.createdAt) - Date.parse(a.createdAt);
@@ -429,14 +481,14 @@
 
     const partM = path.match(/^\/api\/polls\/([^/]+)\/participants$/);
     if (partM && method === 'GET') {
-      const poll = s.polls.find((p) => p.id === decodeURIComponent(partM[1]));
+      const poll = s.polls.find((p) => p.id === decodeURIComponent(partM[1]) && (p.classroomId || 'cls_aiml_2025_2029') === userClsId);
       if (!poll) fail(404, 'Poll not found.');
       return buildParticipants(s, poll, user.role === 'admin');
     }
 
     const respM = path.match(/^\/api\/polls\/([^/]+)\/respond$/);
     if (respM && method === 'POST') {
-      const poll = s.polls.find((p) => p.id === decodeURIComponent(respM[1]));
+      const poll = s.polls.find((p) => p.id === decodeURIComponent(respM[1]) && (p.classroomId || 'cls_aiml_2025_2029') === userClsId);
       if (!poll) fail(404, 'Poll not found.');
       if (isClosed(poll)) fail(409, 'This poll is closed.');
       const ids = [...new Set(Array.isArray(body.optionIds) ? body.optionIds : [])];
@@ -444,7 +496,7 @@
       if (!poll.allowMultiple && ids.length > 1) fail(400, 'Please choose only one option.');
       const idx = s.responses.findIndex((r) => r.pollId === poll.id && r.userId === user.id);
       const prev = new Set(idx >= 0 ? s.responses[idx].optionIds : []);
-      const sIds = new Set(roster(s).map((u) => u.id));
+      const sIds = new Set(roster(s, userClsId).map((u) => u.id));
       for (const oid of ids) {
         const opt = poll.options.find((o) => o.id === oid);
         if (!opt) fail(400, 'Invalid option.');
@@ -492,7 +544,14 @@
     }
 
     if (path.startsWith('/api/admin/')) {
-      if (user.role !== 'admin') fail(403, 'Only admins (BAM057 or ELANKEERTHANA) can perform this action.');
+      if (user.role !== 'admin') fail(403, 'Only classroom admins can perform this action.');
+
+      if (method === 'POST' && path === '/api/admin/invite/regenerate') {
+        const nextToken = makeJoinToken();
+        if (userCls) userCls.joinToken = nextToken;
+        saveStore();
+        return { ok: true, joinToken: nextToken, message: 'Invite link regenerated! Previous link is now invalid.' };
+      }
 
       function valPoll(b, existing) {
         const title = (b.title || '').trim();
@@ -518,7 +577,7 @@
 
       if (method === 'POST' && path === '/api/admin/polls') {
         const nowIso = new Date().toISOString();
-        const poll = { id: genId('poll'), ...valPoll(body, null), status: 'open', createdAt: nowIso, updatedAt: nowIso };
+        const poll = { id: genId('poll'), classroomId: userClsId, ...valPoll(body, null), status: 'open', createdAt: nowIso, updatedAt: nowIso };
         s.polls.push(poll);
         saveStore();
         return { poll: serializePoll(s, poll, user) };
@@ -566,7 +625,11 @@
       }
 
       if (method === 'GET' && path === '/api/admin/students') {
-        const students = s.users.slice().sort((a, b) => (a.inRoster !== b.inRoster ? (a.inRoster ? 1 : -1) : a.regNo.localeCompare(b.regNo))).map(sanitizeAdmin);
+        const students = s.users
+          .filter((u) => (u.classroomId || 'cls_aiml_2025_2029') === userClsId)
+          .slice()
+          .sort((a, b) => (a.inRoster !== b.inRoster ? (a.inRoster ? 1 : -1) : a.regNo.localeCompare(b.regNo)))
+          .map(sanitizeAdmin);
         return { students };
       }
 
@@ -575,7 +638,7 @@
         const name = (body.name || '').trim().toUpperCase();
         if (regNo.length < 3 || name.length < 2) fail(400, 'Please enter a valid Register Number and Name.');
         if (findUser(s, regNo)) fail(409, `"${regNo}" already exists.`);
-        const stu = { id: genId('usr'), regNo, aliases: [], name, role: body.role === 'admin' ? 'admin' : 'student', inRoster: body.inRoster !== undefined ? Boolean(body.inRoster) : body.role !== 'admin', active: true, passwordHash: makeHash(body.password || regNo), aliasPasswordHashes: [], usingDefaultPassword: !body.password, createdAt: new Date().toISOString() };
+        const stu = { id: genId('usr'), classroomId: userClsId, regNo, aliases: [], name, role: body.role === 'admin' ? 'admin' : 'student', inRoster: body.inRoster !== undefined ? Boolean(body.inRoster) : body.role !== 'admin', active: true, passwordHash: body.password ? makeHash(body.password) : null, mustChangePassword: !body.password, hasCustomPassword: Boolean(body.password), createdAt: new Date().toISOString() };
         s.users.push(stu);
         saveStore();
         return { student: sanitizeAdmin(stu) };
@@ -592,7 +655,7 @@
           const regNo = normReg(parts[0]);
           const name = parts[1].trim().toUpperCase();
           if (findUser(s, regNo)) { skipped++; return; }
-          s.users.push({ id: genId('usr'), regNo, aliases: [], name, role: 'student', inRoster: true, active: true, passwordHash: makeHash(regNo), aliasPasswordHashes: [], usingDefaultPassword: true, createdAt: new Date().toISOString() });
+          s.users.push({ id: genId('usr'), classroomId: userClsId, regNo, aliases: [], name, role: 'student', inRoster: true, active: true, passwordHash: null, mustChangePassword: true, hasCustomPassword: false, createdAt: new Date().toISOString() });
           added++;
         });
         if (added) saveStore();

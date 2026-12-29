@@ -60,6 +60,13 @@
     showLoginPw: false,
     showLoginHelp: false,
     authError: '',
+    joinToken: null,
+    joinClassroom: null,
+    joinError: '',
+    joinLoading: false,
+    joinRegNo: '',
+    joinName: '',
+    showJoinPw: false,
     modal: null
   };
 
@@ -96,8 +103,92 @@
     reset: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>',
     sun: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><line x1="12" y1="2" x2="12" y2="5"/><line x1="12" y1="19" x2="12" y2="22"/><line x1="4.93" y1="4.93" x2="7.05" y2="7.05"/><line x1="16.95" y1="16.95" x2="19.07" y2="19.07"/><line x1="2" y1="12" x2="5" y2="12"/><line x1="19" y1="12" x2="22" y2="12"/><line x1="4.93" y1="19.07" x2="7.05" y2="16.95"/><line x1="16.95" y1="7.05" x2="19.07" y2="4.93"/></svg>',
     moon: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>',
+    link: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>',
     archive: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="21 8 21 21 3 21 3 8"/><rect x="1" y="3" width="22" height="5"/><line x1="10" y1="12" x2="14" y2="12"/></svg>'
   };
+
+  function buildJoinUrl(token) {
+    if (!token) return '';
+    try {
+      return `${window.location.origin}/?join=${encodeURIComponent(token)}`;
+    } catch {
+      return `/?join=${encodeURIComponent(token)}`;
+    }
+  }
+
+  function clearJoinUrlParam() {
+    try {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has('join')) {
+        url.searchParams.delete('join');
+        window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+      }
+    } catch { /* ignore */ }
+  }
+
+  function liveBadgeHtml() {
+    return '<span class="live-badge" title="Updates automatically every few seconds"><span class="live-dot" aria-hidden="true"></span>Live</span>';
+  }
+
+  let liveSyncTimer = null;
+  let liveSyncBusy = false;
+
+  function startLiveSync() {
+    if (liveSyncTimer) return;
+    liveSyncTimer = setInterval(liveSyncTick, 8000);
+  }
+
+  async function liveSyncTick() {
+    if (liveSyncBusy || document.hidden) return;
+    if (!state.user || state.user.mustChangePassword || state.modal) return;
+    const activeEl = document.activeElement;
+    if (activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA' || activeEl.tagName === 'SELECT')) {
+      return;
+    }
+
+    liveSyncBusy = true;
+    try {
+      if (state.activeTab === 'participants' && state.participantsPollId) {
+        const fresh = await api('GET', `/api/polls/${encodeURIComponent(state.participantsPollId)}/participants`);
+        if (JSON.stringify(fresh) !== JSON.stringify(state.participantsData)) {
+          state.participantsData = fresh;
+          render();
+        }
+      } else if (state.activeTab === 'open') {
+        const pollsData = await api('GET', '/api/polls');
+        const nextPolls = pollsData.polls || [];
+        let changed = JSON.stringify(nextPolls) !== JSON.stringify(state.polls);
+        if (changed) {
+          state.polls = nextPolls;
+          for (const p of state.polls) {
+            if (!state.drafts[p.id]) state.drafts[p.id] = p.myResponse ? [...p.myResponse.optionIds] : [];
+          }
+        }
+        if (state.user.isSuperAdmin) {
+          try {
+            const clsData = await api('GET', '/api/super/classrooms');
+            const nextCls = clsData.classrooms || [];
+            if (JSON.stringify(nextCls) !== JSON.stringify(state.classrooms)) {
+              state.classrooms = nextCls;
+              changed = true;
+            }
+          } catch { /* ignore */ }
+        }
+        if (changed) render();
+      } else if (state.activeTab === 'classrooms' && state.user.isSuperAdmin) {
+        const clsData = await api('GET', '/api/super/classrooms');
+        const nextCls = clsData.classrooms || [];
+        if (JSON.stringify(nextCls) !== JSON.stringify(state.classrooms)) {
+          state.classrooms = nextCls;
+          render();
+        }
+      }
+    } catch {
+      // silent background sync retry next tick
+    } finally {
+      liveSyncBusy = false;
+    }
+  }
 
   function toast(message, type = 'default') {
     const el = document.createElement('div');
@@ -193,6 +284,14 @@
   // -------------------------------------------------------------------------
   async function init() {
     applyTheme(state.theme);
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const rawJoin = params.get('join');
+      if (rawJoin && rawJoin.trim()) {
+        state.joinToken = rawJoin.trim().toUpperCase();
+      }
+    } catch { /* ignore */ }
+
     if (window.location.protocol === 'file:' && window.ClassPollDemo) {
       state.mode = 'preview';
       state.health = await window.ClassPollDemo.request('GET', '/api/health');
@@ -218,13 +317,31 @@
       state.user = me.user;
       state.sessionExpiresAt = me.sessionExpiresAt || null;
       state.authError = '';
+      if (state.joinToken) {
+        state.joinToken = null;
+        clearJoinUrlParam();
+      }
       if (!state.user.mustChangePassword) {
         await refreshAuthedData();
       }
     } catch {
       state.user = null;
       state.sessionExpiresAt = null;
+      if (state.joinToken) {
+        state.joinLoading = true;
+        try {
+          const info = await api('GET', `/api/classrooms/join/${encodeURIComponent(state.joinToken)}`);
+          state.joinClassroom = info.classroom;
+          state.joinError = '';
+        } catch (err) {
+          state.joinClassroom = null;
+          state.joinError = err.message || 'This classroom invite link is invalid or expired.';
+        } finally {
+          state.joinLoading = false;
+        }
+      }
     }
+    startLiveSync();
     render();
   }
 
@@ -268,7 +385,8 @@
   function render() {
     if (!state.user) {
       state.modal = null;
-      renderAuthScreen();
+      if (state.joinToken) renderJoinScreen();
+      else renderAuthScreen();
     } else {
       if (state.user.mustChangePassword) {
         state.modal = { type: 'force-change-password', error: '' };
@@ -424,6 +542,186 @@
     const parts = String(name || 'U').trim().split(/\s+/).filter(Boolean);
     if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
     return (parts[0][0] + parts[1][0]).toUpperCase();
+  }
+
+  function renderJoinScreen() {
+    const cls = state.joinClassroom;
+    appEl.innerHTML = `
+      <div class="auth-theme-bar">${themeToggleButtonHtml('join-theme-btn')}</div>
+      <main class="auth-shell">
+        <div class="auth-card">
+          <div class="brand-row">
+            <div class="brand-icon">${ICONS.logo}</div>
+            <div>
+              <h1 class="brand-title">ClassPoll</h1>
+              <p class="brand-subtitle">Student Classroom Invite</p>
+            </div>
+          </div>
+
+          ${state.joinLoading ? `
+            <div class="empty-state mt-10"><div class="spinner"></div><p>Checking invite link…</p></div>
+          ` : !cls ? `
+            <div class="alert alert-error mt-10" role="alert">${esc(state.joinError || 'This classroom invite link is invalid or expired.')}</div>
+            <button type="button" class="btn btn-primary btn-block" id="join-go-login-btn">Go to Sign in</button>
+          ` : `
+            <div class="join-cls-banner">
+              <strong>${esc(cls.name)}${cls.section ? ` · ${esc(cls.section)}` : ''}</strong>
+              Sign up below to join this classroom directly.
+            </div>
+            <form id="join-signup-form" novalidate>
+              <div class="field">
+                <label for="join-reg">Register Number</label>
+                <input id="join-reg" class="input uppercase-input" type="text" autocomplete="username" placeholder="e.g. 927625BAM064" value="${esc(state.joinRegNo)}" required />
+              </div>
+              <div class="field">
+                <label for="join-name">Full Name</label>
+                <input id="join-name" class="input uppercase-input" type="text" autocomplete="name" placeholder="e.g. YOUR FULL NAME" value="${esc(state.joinName)}" required />
+              </div>
+              <div class="field">
+                <label for="join-password">Create Password</label>
+                <div class="pw-wrap">
+                  <input id="join-password" class="input" type="${state.showJoinPw ? 'text' : 'password'}" autocomplete="new-password" placeholder="At least 6 characters" required />
+                  <button type="button" class="pw-toggle" id="join-pw-toggle-btn">${state.showJoinPw ? 'Hide' : 'Show'}</button>
+                </div>
+              </div>
+              <div class="field">
+                <label for="join-confirm">Confirm Password</label>
+                <input id="join-confirm" class="input" type="${state.showJoinPw ? 'text' : 'password'}" autocomplete="new-password" placeholder="Re-enter your password" required />
+              </div>
+              ${state.joinError ? `<div class="alert alert-error" role="alert">${esc(state.joinError)}</div>` : ''}
+              <button type="submit" class="btn btn-primary btn-block" id="join-submit-btn">Join ${esc(cls.name)}</button>
+            </form>
+            <div class="login-help-toggle">
+              <button type="button" class="btn btn-ghost btn-sm" id="join-go-login-btn">Already have an account? Sign in</button>
+            </div>
+          `}
+        </div>
+        <p class="auth-privacy-note">ClassPoll · Separate isolated database tables per classroom</p>
+      </main>
+    `;
+
+    const themeBtn = document.getElementById('join-theme-btn');
+    if (themeBtn) themeBtn.addEventListener('click', toggleTheme);
+
+    const goLogin = document.getElementById('join-go-login-btn');
+    if (goLogin) {
+      goLogin.addEventListener('click', () => {
+        state.joinToken = null;
+        state.joinClassroom = null;
+        state.joinError = '';
+        clearJoinUrlParam();
+        render();
+      });
+    }
+
+    const pwToggle = document.getElementById('join-pw-toggle-btn');
+    if (pwToggle) {
+      pwToggle.addEventListener('click', () => {
+        state.joinRegNo = (document.getElementById('join-reg') || {}).value || '';
+        state.joinName = (document.getElementById('join-name') || {}).value || '';
+        const pwVal = (document.getElementById('join-password') || {}).value || '';
+        const cfVal = (document.getElementById('join-confirm') || {}).value || '';
+        state.showJoinPw = !state.showJoinPw;
+        renderJoinScreen();
+        const pEl = document.getElementById('join-password');
+        const cEl = document.getElementById('join-confirm');
+        if (pEl) pEl.value = pwVal;
+        if (cEl) cEl.value = cfVal;
+      });
+    }
+
+    const form = document.getElementById('join-signup-form');
+    if (form) {
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const regNo = document.getElementById('join-reg').value.trim().toUpperCase();
+        const name = document.getElementById('join-name').value.trim().toUpperCase();
+        const password = document.getElementById('join-password').value;
+        const confirmPw = document.getElementById('join-confirm').value;
+        state.joinRegNo = regNo;
+        state.joinName = name;
+        state.joinError = '';
+
+        if (regNo.length < 3) { state.joinError = 'Please enter a valid Register Number.'; renderJoinScreen(); return; }
+        if (name.length < 2) { state.joinError = 'Please enter your full name.'; renderJoinScreen(); return; }
+        if (password.length < 6) { state.joinError = 'Password must be at least 6 characters.'; renderJoinScreen(); return; }
+        if (password !== confirmPw) { state.joinError = 'Passwords do not match.'; renderJoinScreen(); return; }
+
+        const btn = document.getElementById('join-submit-btn');
+        btn.disabled = true;
+        btn.textContent = 'Joining…';
+        try {
+          const data = await api('POST', `/api/classrooms/join/${encodeURIComponent(state.joinToken)}`, { regNo, name, password });
+          state.user = data.user;
+          state.joinToken = null;
+          state.joinClassroom = null;
+          state.joinError = '';
+          state.activeTab = 'open';
+          state.drafts = {};
+          clearJoinUrlParam();
+          await refreshAuthedData();
+          try {
+            const me = await api('GET', '/api/auth/me');
+            state.sessionExpiresAt = me.sessionExpiresAt || null;
+          } catch { /* ignore */ }
+          toast(data.message || 'Welcome to ClassPoll!', 'success');
+          render();
+        } catch (err) {
+          state.joinError = err.message;
+          renderJoinScreen();
+        }
+      });
+    }
+  }
+
+  function renderInviteCard(compact) {
+    const token = state.user && state.user.joinToken;
+    if (!token) return '';
+    const url = buildJoinUrl(token);
+    const clsLabel = state.user.classroomName || 'Classroom';
+    return `
+      <section class="invite-card ${compact ? 'invite-card-compact' : ''}">
+        <div class="invite-head">
+          <h2 class="invite-title">${ICONS.link} Student invite link</h2>
+          ${state.user.classroomTablePrefix ? `<span class="table-prefix-pill" title="Isolated database tables for this classroom">${esc(state.user.classroomTablePrefix)}_*</span>` : ''}
+        </div>
+        ${compact ? '' : `<p class="invite-desc">Share this link on WhatsApp so students can sign up directly into <strong>${esc(clsLabel)}</strong>.</p>`}
+        <div class="invite-row">
+          <div class="invite-url-box" title="${esc(url)}">${esc(url)}</div>
+          <div class="invite-actions">
+            <button type="button" class="btn btn-primary btn-sm" data-copy-invite-url="${esc(url)}">${ICONS.copy} Copy link</button>
+            <button type="button" class="btn btn-whatsapp btn-sm" data-share-invite-wa="${esc(url)}">WhatsApp</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-regen-invite>${ICONS.reset} New link</button>
+          </div>
+        </div>
+      </section>
+    `;
+  }
+
+  function bindInviteCardHandlers() {
+    appEl.querySelectorAll('[data-copy-invite-url]').forEach((btn) => {
+      btn.addEventListener('click', () => copyText(btn.dataset.copyInviteUrl, 'Student invite link copied!'));
+    });
+    appEl.querySelectorAll('[data-share-invite-wa]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const msg = `Join *${state.user.classroomName || 'ClassPoll'}* on ClassPoll to vote in classroom polls:\n${btn.dataset.shareInviteWa}`;
+        copyText(msg, 'WhatsApp message copied!');
+      });
+    });
+    appEl.querySelectorAll('[data-regen-invite]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        btn.disabled = true;
+        try {
+          const data = await api('POST', '/api/admin/invite/regenerate');
+          state.user.joinToken = data.joinToken;
+          toast(data.message || 'New invite link generated!', 'success');
+          render();
+        } catch (err) {
+          toast(err.message, 'error');
+          btn.disabled = false;
+        }
+      });
+    });
   }
 
   function renderAuthScreen() {
@@ -677,7 +975,10 @@
           <h1 class="page-title">Open polls</h1>
           <p class="page-subtitle">Welcome back, ${esc(state.user.name)} · ${esc(state.user.classroomName || 'AIML 2025-2029')}</p>
         </div>
-        ${openPolls.length > 0 && pending === 0 ? '<span class="badge badge-success">All recorded</span>' : ''}
+        <div class="header-actions">
+          ${liveBadgeHtml()}
+          ${openPolls.length > 0 && pending === 0 ? '<span class="badge badge-success">All recorded</span>' : ''}
+        </div>
       </div>
       <div class="stats-strip">
         <div class="stat-tile">
@@ -920,8 +1221,13 @@
           <h1 class="page-title">Open polls</h1>
           <p class="page-subtitle">${esc(state.user.classroomName || 'AIML 2025-2029')} · Classroom dashboard</p>
         </div>
-        <button type="button" class="btn btn-primary" id="create-poll-btn">${ICONS.plus} Create poll</button>
+        <div class="header-actions">
+          ${liveBadgeHtml()}
+          <button type="button" class="btn btn-primary" id="create-poll-btn">${ICONS.plus} Create poll</button>
+        </div>
       </div>
+
+      ${renderInviteCard(true)}
 
       <div class="stats-strip stats-strip-4">
         <div class="stat-tile">
@@ -1021,6 +1327,7 @@
     });
 
     bindOpenParticipantsButtons();
+    bindInviteCardHandlers();
 
     appEl.querySelectorAll('[data-quick-pdf]').forEach((btn) => {
       btn.addEventListener('click', async () => {
@@ -1141,7 +1448,10 @@
             ${poll.deadline ? ` · ${esc(formatDateTime(poll.deadline))}` : ''}
           </p>
         </div>
-        <button type="button" class="btn btn-secondary btn-sm" id="part-refresh-btn">Refresh</button>
+        <div class="header-actions">
+          ${liveBadgeHtml()}
+          <button type="button" class="btn btn-secondary btn-sm" id="part-refresh-btn">Refresh</button>
+        </div>
       </div>
 
       <div class="kpi-grid">
@@ -1321,6 +1631,8 @@
         </div>
       </div>
 
+      ${renderInviteCard(false)}
+
       <section class="card">
         <div class="field">
           <input id="student-search-input" class="input" type="search" placeholder="Search by Register Number or Name…" value="${esc(state.studentSearch)}" />
@@ -1359,6 +1671,7 @@
   }
 
   function bindAdminStudentsHandlers() {
+    bindInviteCardHandlers();
     document.getElementById('add-student-btn').addEventListener('click', () => {
       state.modal = { type: 'student-form', student: null, error: '' };
       render();
@@ -1469,15 +1782,17 @@
               </div>
               <div class="list-row-sub">
                 Admin: ${esc(c.requestedByName)} (<span class="reg-no-text">${esc(c.requestedByRegNo)}</span>) · ${c.studentCount} students · ${c.pollCount} polls
+                ${c.tablePrefix ? ` · <span class="table-prefix-pill">${esc(c.tablePrefix)}_*</span>` : ''}
               </div>
             </div>
-            ${c.id !== 'cls_aiml_2025_2029' ? `
-              <div class="action-row-sm">
+            <div class="action-row-sm">
+              ${c.status === 'approved' && c.joinToken ? `<button type="button" class="btn btn-soft btn-sm" data-copy-cls-invite="${esc(buildJoinUrl(c.joinToken))}">${ICONS.copy} Invite link</button>` : ''}
+              ${c.id !== 'cls_aiml_2025_2029' ? `
                 <button type="button" class="btn btn-secondary btn-sm" data-cls-decision="${c.status === 'approved' ? 'rejected' : 'approved'}" data-cls-id="${esc(c.id)}">
                   ${c.status === 'approved' ? 'Deactivate' : 'Approve'}
                 </button>
-              </div>
-            ` : '<span class="badge badge-primary">Primary</span>'}
+              ` : '<span class="badge badge-primary">Primary</span>'}
+            </div>
           </div>
         `).join('')}
       </section>
@@ -1485,6 +1800,10 @@
   }
 
   function bindSuperClassroomsHandlers() {
+    appEl.querySelectorAll('[data-copy-cls-invite]').forEach((btn) => {
+      btn.addEventListener('click', () => copyText(btn.dataset.copyClsInvite, 'Classroom invite link copied!'));
+    });
+
     const refresh = document.getElementById('super-refresh-btn');
     if (refresh) {
       refresh.addEventListener('click', async () => {

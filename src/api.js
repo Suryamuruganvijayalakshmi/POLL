@@ -1,13 +1,48 @@
-// Cloudflare Pages Functions API Backend — ClassPoll (2025 BAM) + Supabase
-// Handles all /api/* requests using Web Standard APIs (zero npm dependencies).
+// Cloudflare Worker / Pages Functions API — ClassPoll Multi-Classroom (Isolated Tables)
+// Every approved classroom owns its own 4 separate physical PostgreSQL tables in Supabase:
+//   <prefix>_students, <prefix>_polls, <prefix>_poll_options, <prefix>_poll_responses
 
 const COOKIE_NAME = 'cp_session';
 const PBKDF2_ITERATIONS = 100000;
 const DEFAULT_SESSION_TTL_DAYS = 30;
 const FALLBACK_ADMIN_PW = 'AIML@2029';
+const SAFE_PREFIX_RE = /^[a-z][a-z0-9_]{2,34}$/;
 
 function getAdminDefaultPassword(env) {
   return (env && env.ADMIN_DEFAULT_PASSWORD) ? String(env.ADMIN_DEFAULT_PASSWORD) : FALLBACK_ADMIN_PW;
+}
+
+function tableNames(prefix) {
+  if (!prefix || !SAFE_PREFIX_RE.test(prefix)) {
+    throw Object.assign(new Error('Invalid classroom table identifier.'), { status: 500 });
+  }
+  return {
+    students: `${prefix}_students`,
+    polls: `${prefix}_polls`,
+    options: `${prefix}_poll_options`,
+    responses: `${prefix}_poll_responses`
+  };
+}
+
+function makeTablePrefix(name, section) {
+  const base = `${name}_${section || ''}`
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .replace(/_{2,}/g, '_');
+  const trimmed = (/^[a-z]/.test(base) ? base : `c_${base}`).slice(0, 26).replace(/_+$/g, '');
+  const rand = new Uint8Array(2);
+  crypto.getRandomValues(rand);
+  return `${trimmed}_${bytesToHex(rand)}`;
+}
+
+function makeJoinToken() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const arr = new Uint8Array(8);
+  crypto.getRandomValues(arr);
+  let out = '';
+  for (let i = 0; i < arr.length; i++) out += chars[arr[i] % chars.length];
+  return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -15,27 +50,21 @@ function getAdminDefaultPassword(env) {
 // ---------------------------------------------------------------------------
 function bytesToHex(bytes) {
   let out = '';
-  for (let i = 0; i < bytes.length; i++) {
-    out += bytes[i].toString(16).padStart(2, '0');
-  }
+  for (let i = 0; i < bytes.length; i++) out += bytes[i].toString(16).padStart(2, '0');
   return out;
 }
 
 function hexToBytes(hex) {
   if (!hex || hex.length % 2 !== 0) return new Uint8Array(0);
   const out = new Uint8Array(hex.length / 2);
-  for (let i = 0; i < out.length; i++) {
-    out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
-  }
+  for (let i = 0; i < out.length; i++) out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
   return out;
 }
 
 function timingSafeEqual(a, b) {
   if (a.length !== b.length) return false;
   let diff = 0;
-  for (let i = 0; i < a.length; i++) {
-    diff |= a[i] ^ b[i];
-  }
+  for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
   return diff === 0;
 }
 
@@ -99,6 +128,11 @@ function normalizeRegNo(raw) {
   return raw.trim().toUpperCase().replace(/\s+/g, '');
 }
 
+function normalizeToken(raw) {
+  if (typeof raw !== 'string') return '';
+  return raw.trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
+}
+
 function matchesDefaultId(user, rawPassword) {
   const normPw = normalizeRegNo(rawPassword);
   if (!normPw) return false;
@@ -118,6 +152,11 @@ function validateNewPassword(newPassword, user, env) {
     return 'Please choose a new password different from the default admin password.';
   }
   return null;
+}
+
+function slugCode(name, section) {
+  const raw = `${name}${section ? '-' + section : ''}`.toUpperCase().replace(/[^A-Z0-9]+/g, '-').replace(/^-|-$/g, '');
+  return raw.slice(0, 32) || `CLS-${Date.now().toString(36).toUpperCase()}`;
 }
 
 function csvCell(value) {
@@ -157,11 +196,7 @@ function parseCookies(request) {
 }
 
 function isHttps(request) {
-  try {
-    return new URL(request.url).protocol === 'https:';
-  } catch {
-    return true;
-  }
+  try { return new URL(request.url).protocol === 'https:'; } catch { return true; }
 }
 
 function buildSessionCookie(request, token, maxAgeSec) {
@@ -192,7 +227,7 @@ async function readJson(request) {
 }
 
 // ---------------------------------------------------------------------------
-// Supabase REST Client (uses service_role key strictly server-side)
+// Supabase REST Client (supports both legacy JWT and new sb_secret_* keys)
 // ---------------------------------------------------------------------------
 function getSupabaseConfig(env) {
   const url = (env.SUPABASE_URL || '').trim().replace(/\/+$/, '');
@@ -211,7 +246,6 @@ async function sb(env, path, opts = {}) {
   const headers = {
     apikey: key,
     'User-Agent': 'ClassPoll-Worker/1.0',
-    // New sb_secret_* keys are NOT JWTs — only pass Authorization: Bearer for legacy JWT service_role keys
     ...(key.startsWith('sb_secret_') ? {} : { Authorization: `Bearer ${key}` }),
     ...(opts.headers || {})
   };
@@ -228,11 +262,7 @@ async function sb(env, path, opts = {}) {
   if (res.status === 204) return null;
   const text = await res.text();
   let data = null;
-  try {
-    data = text ? JSON.parse(text) : null;
-  } catch {
-    data = text;
-  }
+  try { data = text ? JSON.parse(text) : null; } catch { data = text; }
   if (!res.ok) {
     const msg = data && typeof data === 'object' ? (data.message || data.error || data.hint) : null;
     console.error('[Supabase error]', res.status, path, msg || text);
@@ -244,20 +274,33 @@ async function sb(env, path, opts = {}) {
   return data;
 }
 
+// Wait briefly for PostgREST schema cache reload right after creating a classroom's tables
+async function sbWithRetry(env, path, opts = {}, attempts = 4) {
+  for (let i = 0; i < attempts; i++) {
+    try {
+      return await sb(env, path, opts);
+    } catch (err) {
+      if (err && err.pgCode === 'PGRST205' && i < attempts - 1) {
+        await new Promise((r) => setTimeout(r, 450 * (i + 1)));
+        continue;
+      }
+      throw err;
+    }
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Domain Helpers
 // ---------------------------------------------------------------------------
-function slugCode(name, section) {
-  const raw = `${name}${section ? '-' + section : ''}`.toUpperCase().replace(/[^A-Z0-9]+/g, '-').replace(/^-|-$/g, '');
-  return raw.slice(0, 32) || `CLS-${Date.now().toString(36).toUpperCase()}`;
-}
-
-function sanitizeUserSelf(u, classroom = null) {
+function sanitizeUserSelf(u, classroom) {
+  const isAdmin = u.role === 'admin';
   return {
     id: u.id,
-    classroomId: u.classroom_id,
-    classroomName: classroom ? classroom.name : 'AIML 2025-2029',
-    classroomSection: classroom ? (classroom.section || '') : 'BAM',
+    classroomId: classroom.id,
+    classroomName: classroom.name,
+    classroomSection: classroom.section || '',
+    classroomTablePrefix: classroom.table_prefix,
+    joinToken: isAdmin ? classroom.join_token : null,
     regNo: u.reg_no,
     aliases: u.aliases || [],
     name: u.name,
@@ -270,10 +313,10 @@ function sanitizeUserSelf(u, classroom = null) {
   };
 }
 
-function sanitizeUserAdmin(u) {
+function sanitizeUserAdmin(u, classroomId) {
   return {
     id: u.id,
-    classroomId: u.classroom_id,
+    classroomId,
     regNo: u.reg_no,
     aliases: u.aliases || [],
     name: u.name,
@@ -287,12 +330,6 @@ function sanitizeUserAdmin(u) {
   };
 }
 
-async function getClassroomById(env, classroomId) {
-  if (!classroomId) return null;
-  const rows = await sb(env, `classrooms?id=eq.${encodeURIComponent(classroomId)}&limit=1`);
-  return Array.isArray(rows) && rows.length > 0 ? rows[0] : null;
-}
-
 function isPollEffectivelyClosed(poll) {
   if (poll.status !== 'open') return true;
   if (poll.deadline) {
@@ -302,16 +339,23 @@ function isPollEffectivelyClosed(poll) {
   return false;
 }
 
-async function findUserByLoginId(env, rawId) {
+async function getClassroomById(env, classroomId) {
+  const rows = await sb(env, `classrooms?id=eq.${encodeURIComponent(classroomId)}&limit=1`);
+  return Array.isArray(rows) && rows.length > 0 ? rows[0] : null;
+}
+
+async function getClassroomByJoinToken(env, rawToken) {
+  const token = normalizeToken(rawToken);
+  if (!token) return null;
+  const rows = await sb(env, `classrooms?join_token=eq.${encodeURIComponent(token)}&limit=1`);
+  return Array.isArray(rows) && rows.length > 0 ? rows[0] : null;
+}
+
+async function lookupAuthDirectory(env, rawId) {
   const norm = normalizeRegNo(rawId);
   if (!norm) return null;
-  const exact = await sb(env, `class_users?reg_no=eq.${encodeURIComponent(norm)}&limit=1`);
-  if (Array.isArray(exact) && exact.length > 0) return exact[0];
-  // Check aliases array (e.g. BAM057 -> 927625BAM057)
-  const aliasFilter = encodeURIComponent(`{${norm}}`);
-  const byAlias = await sb(env, `class_users?aliases=cs.${aliasFilter}&limit=1`);
-  if (Array.isArray(byAlias) && byAlias.length > 0) return byAlias[0];
-  return null;
+  const rows = await sb(env, `auth_directory?login_id=eq.${encodeURIComponent(norm)}&limit=1`);
+  return Array.isArray(rows) && rows.length > 0 ? rows[0] : null;
 }
 
 async function getSession(env, request) {
@@ -326,40 +370,45 @@ async function getSession(env, request) {
     await sb(env, `sessions?token_hash=eq.${encodeURIComponent(tokenHash)}`, { method: 'DELETE' });
     return null;
   }
-  const users = await sb(env, `class_users?id=eq.${encodeURIComponent(session.user_id)}&limit=1`);
+  const classroom = await getClassroomById(env, session.classroom_id);
+  if (!classroom || classroom.status !== 'approved') {
+    await sb(env, `sessions?token_hash=eq.${encodeURIComponent(tokenHash)}`, { method: 'DELETE' });
+    return null;
+  }
+  const T = tableNames(classroom.table_prefix);
+  const users = await sb(env, `${T.students}?id=eq.${encodeURIComponent(session.user_id)}&limit=1`);
   if (!Array.isArray(users) || users.length === 0 || !users[0].active) {
     await sb(env, `sessions?token_hash=eq.${encodeURIComponent(tokenHash)}`, { method: 'DELETE' });
     return null;
   }
-  // Strict 30-day session expiry (no sliding renewal) — users must sign in again after 30 days
-  return { tokenHash, session, user: users[0] };
+  // Strict 30-day session expiry (no sliding renewal)
+  return { tokenHash, session, classroom, tables: T, user: users[0] };
 }
 
-async function createSessionCookie(env, request, userId) {
+async function createSessionCookie(env, request, classroomId, userId) {
   const token = randomBase64Url(32);
   const tokenHash = await sha256Hex(token);
   const ttlMs = getSessionTtlMs(env);
   const expiresAt = new Date(Date.now() + ttlMs).toISOString();
   await sb(env, 'sessions', {
     method: 'POST',
-    body: { token_hash: tokenHash, user_id: userId, expires_at: expiresAt }
+    body: { token_hash: tokenHash, classroom_id: classroomId, user_id: userId, expires_at: expiresAt }
   });
   return buildSessionCookie(request, token, Math.floor(ttlMs / 1000));
 }
 
-async function revokeUserSessions(env, userId, exceptHash = null) {
-  let query = `sessions?user_id=eq.${encodeURIComponent(userId)}`;
-  if (exceptHash) query += `&token_hash=neq.${encodeURIComponent(exceptHash)}`;
-  await sb(env, query, { method: 'DELETE' });
+async function revokeUserSessions(env, classroomId, userId, exceptHash = null) {
+  let q = `sessions?classroom_id=eq.${encodeURIComponent(classroomId)}&user_id=eq.${encodeURIComponent(userId)}`;
+  if (exceptHash) q += `&token_hash=neq.${encodeURIComponent(exceptHash)}`;
+  await sb(env, q, { method: 'DELETE' });
 }
 
-async function loadAllPollsForUser(env, user) {
-  const cls = encodeURIComponent(user.classroom_id);
+async function loadAllPollsForUser(env, tables, user) {
   const [polls, options, responses, roster] = await Promise.all([
-    sb(env, `polls?select=*&classroom_id=eq.${cls}&order=created_at.desc`),
-    sb(env, 'poll_options?select=*&order=sort_order.asc'),
-    sb(env, 'poll_responses?select=*'),
-    sb(env, `class_users?select=id,reg_no,name&classroom_id=eq.${cls}&active=eq.true&in_roster=eq.true`)
+    sb(env, `${tables.polls}?select=*&order=created_at.desc`),
+    sb(env, `${tables.options}?select=*&order=sort_order.asc`),
+    sb(env, `${tables.responses}?select=*`),
+    sb(env, `${tables.students}?select=id,reg_no,name&active=eq.true&in_roster=eq.true`)
   ]);
 
   const rosterIds = new Set((roster || []).map((s) => s.id));
@@ -386,9 +435,7 @@ async function loadAllPollsForUser(env, user) {
     for (const r of pResps) {
       if (!rosterIds.has(r.user_id)) continue;
       polledIds.add(r.user_id);
-      for (const oid of r.option_ids || []) {
-        counts[oid] = (counts[oid] || 0) + 1;
-      }
+      for (const oid of r.option_ids || []) counts[oid] = (counts[oid] || 0) + 1;
     }
 
     const closed = isPollEffectivelyClosed(poll);
@@ -416,11 +463,7 @@ async function loadAllPollsForUser(env, user) {
         return obj;
       }),
       myResponse: myResp
-        ? {
-            optionIds: myResp.option_ids || [],
-            submittedAt: myResp.submitted_at,
-            updatedAt: myResp.updated_at
-          }
+        ? { optionIds: myResp.option_ids || [], submittedAt: myResp.submitted_at, updatedAt: myResp.updated_at }
         : null,
       summary: {
         totalStudents,
@@ -441,24 +484,21 @@ async function loadAllPollsForUser(env, user) {
     if (!ac && a.deadline && b.deadline) return Date.parse(a.deadline) - Date.parse(b.deadline);
     return Date.parse(b.createdAt) - Date.parse(a.createdAt);
   });
-
   return serialized;
 }
 
-async function buildSinglePollForUser(env, pollId, user) {
-  const all = await loadAllPollsForUser(env, user);
+async function buildSinglePollForUser(env, tables, pollId, user) {
+  const all = await loadAllPollsForUser(env, tables, user);
   return all.find((p) => p.id === pollId) || null;
 }
 
-async function buildPollParticipants(env, pollId, classroomId, includeChoices) {
-  const cls = encodeURIComponent(classroomId);
+async function buildPollParticipants(env, tables, pollId, includeChoices) {
   const [polls, options, responses, students] = await Promise.all([
-    sb(env, `polls?id=eq.${encodeURIComponent(pollId)}&classroom_id=eq.${cls}&limit=1`),
-    sb(env, `poll_options?poll_id=eq.${encodeURIComponent(pollId)}&order=sort_order.asc`),
-    sb(env, `poll_responses?poll_id=eq.${encodeURIComponent(pollId)}`),
-    sb(env, `class_users?select=id,reg_no,name&classroom_id=eq.${cls}&active=eq.true&in_roster=eq.true&order=reg_no.asc`)
+    sb(env, `${tables.polls}?id=eq.${encodeURIComponent(pollId)}&limit=1`),
+    sb(env, `${tables.options}?poll_id=eq.${encodeURIComponent(pollId)}&order=sort_order.asc`),
+    sb(env, `${tables.responses}?poll_id=eq.${encodeURIComponent(pollId)}`),
+    sb(env, `${tables.students}?select=id,reg_no,name&active=eq.true&in_roster=eq.true&order=reg_no.asc`)
   ]);
-
   if (!Array.isArray(polls) || polls.length === 0) return null;
   const poll = polls[0];
   const optMap = new Map((options || []).map((o) => [o.id, o]));
@@ -469,9 +509,7 @@ async function buildPollParticipants(env, pollId, classroomId, includeChoices) {
   for (const r of responses || []) {
     if (!studentSet.has(r.user_id)) continue;
     respByUser.set(r.user_id, r);
-    for (const oid of r.option_ids || []) {
-      counts[oid] = (counts[oid] || 0) + 1;
-    }
+    for (const oid of r.option_ids || []) counts[oid] = (counts[oid] || 0) + 1;
   }
 
   const polled = [];
@@ -479,13 +517,7 @@ async function buildPollParticipants(env, pollId, classroomId, includeChoices) {
   for (const s of students || []) {
     const r = respByUser.get(s.id);
     if (r) {
-      const entry = {
-        userId: s.id,
-        regNo: s.reg_no,
-        name: s.name,
-        submittedAt: r.submitted_at,
-        updatedAt: r.updated_at
-      };
+      const entry = { userId: s.id, regNo: s.reg_no, name: s.name, submittedAt: r.submitted_at, updatedAt: r.updated_at };
       if (includeChoices) {
         entry.optionIds = r.option_ids || [];
         entry.optionLabels = (r.option_ids || []).map((id) => optMap.get(id)?.label || 'Removed option');
@@ -533,7 +565,6 @@ async function buildPollParticipants(env, pollId, classroomId, includeChoices) {
       };
     });
   }
-
   return out;
 }
 
@@ -578,15 +609,13 @@ function validatePollPayload(body, existingOptionIds = new Set()) {
     const optId = rawOpt && typeof rawOpt === 'object' && typeof rawOpt.id === 'string' && existingOptionIds.has(rawOpt.id)
       ? rawOpt.id
       : genId('opt');
-
     options.push({ id: optId, label, option_limit: limit, sort_order: i });
   }
-
   return { value: { title, description, allow_multiple: allowMultiple, deadline, options } };
 }
 
 // ---------------------------------------------------------------------------
-// Main Cloudflare Pages Function Handler
+// Main Request Handler
 // ---------------------------------------------------------------------------
 export async function onRequest(context) {
   const { request, env } = context;
@@ -602,29 +631,103 @@ export async function onRequest(context) {
         return json({ ok: false, mode: 'cloudflare', error: 'SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY is not set in Cloudflare Variables and Secrets.' }, 503);
       }
       try {
-        const roster = await sb(env, 'class_users?select=id&active=eq.true&in_roster=eq.true');
+        const cls = await sb(env, 'classrooms?select=id&status=eq.approved');
         return json({
           ok: true,
-          mode: 'cloudflare-supabase',
-          className: 'AIML 2025-2029',
-          totalStudents: Array.isArray(roster) ? roster.length : 0
+          mode: 'cloudflare-supabase-isolated',
+          classrooms: Array.isArray(cls) ? cls.length : 0
         });
       } catch (err) {
         if (err && err.pgCode === 'PGRST205') {
           return json({ ok: false, mode: 'cloudflare', error: 'Database tables not created yet. Run supabase/schema.sql in Supabase SQL Editor.' }, 503);
         }
         if (err && err.pgCode === '42501') {
-          return json({ ok: false, mode: 'cloudflare', error: 'Database permission denied for service_role. Run the GRANT statements in Supabase SQL Editor.' }, 503);
+          return json({ ok: false, mode: 'cloudflare', error: 'Database permission denied for service_role. Run supabase/schema.sql.' }, 503);
         }
-        return json({ ok: false, mode: 'cloudflare', error: 'Supabase connection failed. Check SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY.' }, 502);
+        return json({ ok: false, mode: 'cloudflare', error: 'Supabase connection failed. Check SUPABASE_URL and secret key.' }, 502);
       }
     }
 
-    // Public endpoint: request a new classroom (pending SURYA V M / BAM057 approval)
+    // Public: look up classroom info for a student invite/join link
+    const joinInfoMatch = pathname.match(/^\/api\/classrooms\/join\/([^/]+)$/);
+    if (joinInfoMatch && method === 'GET') {
+      const token = decodeURIComponent(joinInfoMatch[1]);
+      const cls = await getClassroomByJoinToken(env, token);
+      if (!cls || cls.status !== 'approved') {
+        return json({ error: 'This classroom invite link is invalid or expired.' }, 404);
+      }
+      return json({
+        classroom: {
+          id: cls.id,
+          name: cls.name,
+          section: cls.section || '',
+          code: cls.code
+        }
+      });
+    }
+
+    // Public: student self-signup via classroom invite link (writes directly into THAT classroom's own table!)
+    if (joinInfoMatch && method === 'POST') {
+      const token = decodeURIComponent(joinInfoMatch[1]);
+      const cls = await getClassroomByJoinToken(env, token);
+      if (!cls || cls.status !== 'approved') {
+        return json({ error: 'This classroom invite link is invalid or expired.' }, 404);
+      }
+      const body = await readJson(request);
+      const regNo = normalizeRegNo(body.regNo || '');
+      const name = typeof body.name === 'string' ? body.name.trim().toUpperCase() : '';
+      const password = typeof body.password === 'string' ? body.password : '';
+
+      if (regNo.length < 3 || regNo.length > 40) return json({ error: 'Register Number must be 3–40 characters.' }, 400);
+      if (name.length < 2 || name.length > 100) return json({ error: 'Full Name must be 2–100 characters.' }, 400);
+      if (password.length < 6 || password.length > 128) return json({ error: 'Password must be at least 6 characters.' }, 400);
+      if (normalizeRegNo(password) === regNo) {
+        return json({ error: 'Please choose a password different from your Register Number.' }, 400);
+      }
+
+      if (await lookupAuthDirectory(env, regNo)) {
+        return json({ error: `Register Number "${regNo}" is already registered. Please sign in instead.` }, 409);
+      }
+
+      const T = tableNames(cls.table_prefix);
+      const userId = genId('usr');
+      const passwordHash = await hashPassword(password);
+
+      const inserted = await sbWithRetry(env, T.students, {
+        method: 'POST',
+        headers: { Prefer: 'return=representation' },
+        body: {
+          id: userId,
+          reg_no: regNo,
+          aliases: [],
+          name,
+          role: 'student',
+          is_super_admin: false,
+          in_roster: true,
+          active: true,
+          password_hash: passwordHash,
+          must_change_password: false
+        }
+      });
+
+      await sb(env, 'auth_directory', {
+        method: 'POST',
+        body: { login_id: regNo, classroom_id: cls.id, user_id: userId }
+      });
+
+      const cookie = await createSessionCookie(env, request, cls.id, userId);
+      return json({
+        ok: true,
+        user: sanitizeUserSelf(inserted[0], cls),
+        message: `Welcome to ${cls.name}!`
+      }, 201, { 'Set-Cookie': cookie });
+    }
+
+    // Public: request a new classroom (creates pending entry; tables provisioned upon SURYA V M approval!)
     if (method === 'POST' && pathname === '/api/classrooms/request') {
       const body = await readJson(request);
       const name = typeof body.name === 'string' ? body.name.trim() : '';
-      const section = typeof body.section === 'string' ? body.section.trim() : '';
+      const section = typeof body.section === 'string' ? body.section.trim().toUpperCase() : '';
       const adminName = typeof body.adminName === 'string' ? body.adminName.trim().toUpperCase() : '';
       const adminRegNo = normalizeRegNo(body.adminRegNo || '');
       const password = typeof body.password === 'string' ? body.password : '';
@@ -634,8 +737,14 @@ export async function onRequest(context) {
       if (adminName.length < 2 || adminName.length > 80) return json({ error: 'Your name must be 2–80 characters.' }, 400);
       if (adminRegNo.length < 3 || adminRegNo.length > 40) return json({ error: 'Admin Login ID must be 3–40 characters.' }, 400);
       if (password.length < 6 || password.length > 128) return json({ error: 'Password must be at least 6 characters.' }, 400);
-      if (await findUserByLoginId(env, adminRegNo)) {
-        return json({ error: `Login ID "${adminRegNo}" is already registered. Please choose another ID.` }, 409);
+
+      if (await lookupAuthDirectory(env, adminRegNo)) {
+        return json({ error: `Login ID "${adminRegNo}" is already registered. Choose another ID.` }, 409);
+      }
+
+      const pendingClash = await sb(env, `classrooms?requested_by_reg_no=eq.${encodeURIComponent(adminRegNo)}&status=eq.pending&limit=1`);
+      if (Array.isArray(pendingClash) && pendingClash.length > 0) {
+        return json({ error: `There is already a pending classroom request with ID "${adminRegNo}".` }, 409);
       }
 
       const classroomId = genId('cls');
@@ -645,7 +754,10 @@ export async function onRequest(context) {
         code = `${code.slice(0, 26)}-${classroomId.slice(-4).toUpperCase()}`;
       }
 
-      const passwordHash = await hashPassword(password);
+      const tablePrefix = makeTablePrefix(name, section);
+      const joinToken = makeJoinToken();
+      const pendingHash = await hashPassword(password);
+
       await sb(env, 'classrooms', {
         method: 'POST',
         body: {
@@ -653,36 +765,22 @@ export async function onRequest(context) {
           name,
           section,
           code,
+          join_token: joinToken,
+          table_prefix: tablePrefix,
           status: 'pending',
           requested_by_name: adminName,
-          requested_by_reg_no: adminRegNo
-        }
-      });
-
-      await sb(env, 'class_users', {
-        method: 'POST',
-        body: {
-          id: genId('usr'),
-          classroom_id: classroomId,
-          reg_no: adminRegNo,
-          aliases: [],
-          name: adminName,
-          role: 'admin',
-          is_super_admin: false,
-          in_roster: false,
-          active: false, // Activated automatically once SURYA V M approves!
-          password_hash: passwordHash,
-          must_change_password: false
+          requested_by_reg_no: adminRegNo,
+          pending_admin_password_hash: pendingHash
         }
       });
 
       return json({
         ok: true,
-        message: `Classroom "${name}" requested! Once SURYA V M (BAM057) approves it, you can sign in with "${adminRegNo}".`
+        message: `Classroom "${name}" requested! Once SURYA V M (BAM057) approves it, its own separate database tables will be created and you can sign in with "${adminRegNo}".`
       }, 201);
     }
 
-    // Login
+    // Login (looks up classroom & user via auth_directory, then authenticates against that classroom's own table!)
     if (method === 'POST' && pathname === '/api/auth/login') {
       const body = await readJson(request);
       const regNo = normalizeRegNo(body.regNo || body.username || '');
@@ -690,21 +788,35 @@ export async function onRequest(context) {
       if (!regNo) return json({ error: 'Please enter your Register Number (or Admin ID).' }, 400);
       if (!password) return json({ error: 'Please enter your password.' }, 400);
 
-      const user = await findUserByLoginId(env, regNo);
-      if (!user) {
+      const dir = await lookupAuthDirectory(env, regNo);
+      if (!dir) {
+        const pending = await sb(env, `classrooms?requested_by_reg_no=eq.${encodeURIComponent(regNo)}&limit=1`);
+        if (Array.isArray(pending) && pending.length > 0) {
+          if (pending[0].status === 'pending') {
+            return json({ error: `Classroom "${pending[0].name}" is waiting for approval from SURYA V M (BAM057).` }, 403);
+          }
+          if (pending[0].status === 'rejected') {
+            return json({ error: `Classroom request "${pending[0].name}" was not approved.` }, 403);
+          }
+        }
         return json({ error: 'Register Number or password is incorrect.' }, 401);
       }
 
-      const classroom = await getClassroomById(env, user.classroom_id);
-      if (classroom && classroom.status === 'pending') {
-        return json({ error: `Classroom "${classroom.name}" is waiting for approval from SURYA V M (BAM057).` }, 403);
+      const classroom = await getClassroomById(env, dir.classroom_id);
+      if (!classroom || classroom.status === 'pending') {
+        return json({ error: `This classroom is waiting for approval from SURYA V M (BAM057).` }, 403);
       }
-      if (classroom && classroom.status === 'rejected') {
-        return json({ error: `Classroom request "${classroom.name}" was not approved.` }, 403);
+      if (classroom.status === 'rejected') {
+        return json({ error: 'This classroom request was not approved.' }, 403);
       }
-      if (!user.active) {
-        return json({ error: 'This account is inactive. Please contact your classroom admin.' }, 403);
+
+      const T = tableNames(classroom.table_prefix);
+      const users = await sb(env, `${T.students}?id=eq.${encodeURIComponent(dir.user_id)}&limit=1`);
+      if (!Array.isArray(users) || users.length === 0) {
+        return json({ error: 'Register Number or password is incorrect.' }, 401);
       }
+      const user = users[0];
+      if (!user.active) return json({ error: 'This account is inactive. Contact your classroom admin.' }, 403);
 
       let ok = false;
       const needsInitialChange = Boolean(user.must_change_password || !user.password_hash);
@@ -725,11 +837,11 @@ export async function onRequest(context) {
             ? 'Register Number or password is incorrect.'
             : user.role === 'admin'
               ? 'Invalid admin password.'
-              : 'Invalid password. For your first login, use your Register Number as both ID and password.'
+              : 'Invalid password. For your first login, use your Register Number.'
         }, 401);
       }
 
-      const cookie = await createSessionCookie(env, request, user.id);
+      const cookie = await createSessionCookie(env, request, classroom.id, user.id);
       const safe = sanitizeUserSelf(user, classroom);
       safe.mustChangePassword = needsInitialChange;
       return json({ user: safe }, 200, { 'Set-Cookie': cookie });
@@ -751,102 +863,83 @@ export async function onRequest(context) {
     // All routes below require authentication
     const auth = await getSession(env, request);
     if (!auth) return json({ error: 'Please sign in to continue.' }, 401);
-    const { user, tokenHash } = auth;
+    const { user, classroom, tables: T, tokenHash } = auth;
     const mustChange = Boolean(user.must_change_password || !user.password_hash);
-
-    const userClassroom = await getClassroomById(env, user.classroom_id);
 
     if (method === 'GET' && pathname === '/api/auth/me') {
       return json({
-        user: sanitizeUserSelf(user, userClassroom),
+        user: sanitizeUserSelf(user, classroom),
         sessionExpiresAt: auth.session.expires_at
       });
     }
 
-    // Mandatory password setup right after new/default login
+    // Mandatory password popup right after first/reset login
     if (method === 'POST' && pathname === '/api/auth/set-initial-password') {
-      if (!mustChange) {
-        return json({ error: 'Your password is already set. Use Change password in Account.' }, 400);
-      }
+      if (!mustChange) return json({ error: 'Password is already set. Use Change password in Account.' }, 400);
       const body = await readJson(request);
       const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
       const errMsg = validateNewPassword(newPassword, user, env);
       if (errMsg) return json({ error: errMsg }, 400);
 
       const passwordHash = await hashPassword(newPassword);
-      const updated = await sb(env, `class_users?id=eq.${encodeURIComponent(user.id)}`, {
+      const updated = await sb(env, `${T.students}?id=eq.${encodeURIComponent(user.id)}`, {
         method: 'PATCH',
         headers: { Prefer: 'return=representation' },
-        body: {
-          password_hash: passwordHash,
-          must_change_password: false,
-          updated_at: new Date().toISOString()
-        }
+        body: { password_hash: passwordHash, must_change_password: false, updated_at: new Date().toISOString() }
       });
-      await revokeUserSessions(env, user.id, tokenHash);
-      const nextUser = Array.isArray(updated) && updated[0]
-        ? updated[0]
-        : { ...user, password_hash: passwordHash, must_change_password: false };
-      return json({ ok: true, user: sanitizeUserSelf(nextUser), message: 'Password updated! Welcome to ClassPoll.' });
+      await revokeUserSessions(env, classroom.id, user.id, tokenHash);
+      return json({ ok: true, user: sanitizeUserSelf(updated[0], classroom), message: 'Password updated! Welcome to ClassPoll.' });
     }
 
-    // Server-enforced block until password popup is completed
     if (mustChange) {
-      return json(
-        { error: 'Please set a new password before continuing.', code: 'PASSWORD_CHANGE_REQUIRED' },
-        403
-      );
+      return json({ error: 'Please set a new password before continuing.', code: 'PASSWORD_CHANGE_REQUIRED' }, 403);
     }
 
-    // Optional later password change (both students and admins)
+    // Optional later password change
     if (method === 'POST' && pathname === '/api/auth/change-password') {
       const body = await readJson(request);
       const currentPassword = typeof body.currentPassword === 'string' ? body.currentPassword : '';
       const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
-      const curOk = await verifyPassword(currentPassword, user.password_hash);
-      if (!curOk) return json({ error: 'Your current password is incorrect.' }, 400);
+      const ok = await verifyPassword(currentPassword, user.password_hash);
+      if (!ok) return json({ error: 'Your current password is incorrect.' }, 400);
       const errMsg = validateNewPassword(newPassword, user, env);
       if (errMsg) return json({ error: errMsg }, 400);
 
       const passwordHash = await hashPassword(newPassword);
-      const updated = await sb(env, `class_users?id=eq.${encodeURIComponent(user.id)}`, {
+      const updated = await sb(env, `${T.students}?id=eq.${encodeURIComponent(user.id)}`, {
         method: 'PATCH',
         headers: { Prefer: 'return=representation' },
-        body: {
-          password_hash: passwordHash,
-          must_change_password: false,
-          updated_at: new Date().toISOString()
-        }
+        body: { password_hash: passwordHash, must_change_password: false, updated_at: new Date().toISOString() }
       });
-      await revokeUserSessions(env, user.id, tokenHash);
-      const nextUser = Array.isArray(updated) && updated[0] ? updated[0] : { ...user, password_hash: passwordHash, must_change_password: false };
-      return json({ ok: true, user: sanitizeUserSelf(nextUser), message: 'Password updated successfully.' });
+      await revokeUserSessions(env, classroom.id, user.id, tokenHash);
+      return json({ ok: true, user: sanitizeUserSelf(updated[0], classroom), message: 'Password updated successfully.' });
     }
 
-    // List polls
+    // List polls in this classroom's own table
     if (method === 'GET' && pathname === '/api/polls') {
-      const polls = await loadAllPollsForUser(env, user);
+      const polls = await loadAllPollsForUser(env, T, user);
       return json({ polls });
     }
 
-    // Separate Polled & Unpolled lists (visible to ALL logged-in users in this classroom!)
+    // Separate Polled & Unpolled lists (scoped to this classroom's own tables!)
     const partMatch = pathname.match(/^\/api\/polls\/([^/]+)\/participants$/);
     if (partMatch && method === 'GET') {
       const pollId = decodeURIComponent(partMatch[1]);
-      const data = await buildPollParticipants(env, pollId, user.classroom_id, user.role === 'admin');
+      const data = await buildPollParticipants(env, T, pollId, user.role === 'admin');
       if (!data) return json({ error: 'Poll not found.' }, 404);
       return json(data);
     }
 
-    // Submit / update response via atomic Postgres RPC
+    // Atomic vote submission RPC on this classroom's own tables
     const respMatch = pathname.match(/^\/api\/polls\/([^/]+)\/respond$/);
     if (respMatch && method === 'POST') {
       const pollId = decodeURIComponent(respMatch[1]);
       const body = await readJson(request);
       const rawIds = Array.isArray(body.optionIds) ? body.optionIds : body.optionId ? [body.optionId] : [];
-      const rpcRes = await sb(env, 'rpc/submit_poll_response', {
+      const rpcRes = await sb(env, 'rpc/submit_classroom_poll_response', {
         method: 'POST',
         body: {
+          p_prefix: classroom.table_prefix,
           p_poll_id: pollId,
           p_user_id: user.id,
           p_option_ids: rawIds
@@ -855,25 +948,23 @@ export async function onRequest(context) {
       if (!rpcRes || !rpcRes.ok) {
         return json({ error: (rpcRes && rpcRes.error) || 'Could not submit response.' }, (rpcRes && rpcRes.status) || 400);
       }
-      const poll = await buildSinglePollForUser(env, pollId, user);
+      const poll = await buildSinglePollForUser(env, T, pollId, user);
       return json({ ok: true, poll, message: rpcRes.message || 'Your response has been recorded!' });
     }
 
-    // Withdraw own response before poll closes
+    // Clear own response before poll closes
     if (respMatch && method === 'DELETE') {
       const pollId = decodeURIComponent(respMatch[1]);
-      const polls = await sb(env, `polls?id=eq.${encodeURIComponent(pollId)}&limit=1`);
+      const polls = await sb(env, `${T.polls}?id=eq.${encodeURIComponent(pollId)}&limit=1`);
       if (!Array.isArray(polls) || polls.length === 0) return json({ error: 'Poll not found.' }, 404);
       if (isPollEffectivelyClosed(polls[0])) return json({ error: 'This poll is closed.' }, 409);
-      await sb(env, `poll_responses?poll_id=eq.${encodeURIComponent(pollId)}&user_id=eq.${encodeURIComponent(user.id)}`, {
-        method: 'DELETE'
-      });
-      const poll = await buildSinglePollForUser(env, pollId, user);
+      await sb(env, `${T.responses}?poll_id=eq.${encodeURIComponent(pollId)}&user_id=eq.${encodeURIComponent(user.id)}`, { method: 'DELETE' });
+      const poll = await buildSinglePollForUser(env, T, pollId, user);
       return json({ ok: true, poll, message: 'Your response was removed.' });
     }
 
     // -----------------------------------------------------------------------
-    // Super Admin routes (SURYA V M / BAM057 ONLY — approves new classrooms)
+    // Super Admin routes (SURYA V M / BAM057 ONLY — creates separate tables on approve!)
     // -----------------------------------------------------------------------
     if (pathname.startsWith('/api/super/')) {
       if (!user.is_super_admin) {
@@ -881,34 +972,40 @@ export async function onRequest(context) {
       }
 
       if (method === 'GET' && pathname === '/api/super/classrooms') {
-        const [classrooms, allUsers, allPolls] = await Promise.all([
-          sb(env, 'classrooms?select=*&order=created_at.desc'),
-          sb(env, 'class_users?select=id,classroom_id,in_roster,active'),
-          sb(env, 'polls?select=id,classroom_id')
-        ]);
-        const stuCounts = {};
-        const pollCounts = {};
-        for (const u of allUsers || []) {
-          if (u.in_roster && u.active) stuCounts[u.classroom_id] = (stuCounts[u.classroom_id] || 0) + 1;
-        }
-        for (const p of allPolls || []) {
-          pollCounts[p.classroom_id] = (pollCounts[p.classroom_id] || 0) + 1;
+        const classrooms = await sb(env, 'classrooms?select=*&order=created_at.desc');
+        const list = [];
+        for (const c of classrooms || []) {
+          let studentCount = 0;
+          let pollCount = 0;
+          if (c.status === 'approved' && SAFE_PREFIX_RE.test(c.table_prefix)) {
+            const ct = tableNames(c.table_prefix);
+            try {
+              const [sRows, pRows] = await Promise.all([
+                sb(env, `${ct.students}?select=id&in_roster=eq.true&active=eq.true`),
+                sb(env, `${ct.polls}?select=id`)
+              ]);
+              studentCount = Array.isArray(sRows) ? sRows.length : 0;
+              pollCount = Array.isArray(pRows) ? pRows.length : 0;
+            } catch { /* ignore if not yet provisioned */ }
+          }
+          list.push({
+            id: c.id,
+            name: c.name,
+            section: c.section || '',
+            code: c.code,
+            tablePrefix: c.table_prefix,
+            joinToken: c.join_token,
+            status: c.status,
+            requestedByName: c.requested_by_name,
+            requestedByRegNo: c.requested_by_reg_no,
+            studentCount,
+            pollCount,
+            createdAt: c.created_at,
+            approvedAt: c.approved_at
+          });
         }
         const statusOrder = { pending: 0, approved: 1, rejected: 2 };
-        const list = (classrooms || []).map((c) => ({
-          id: c.id,
-          name: c.name,
-          section: c.section || '',
-          code: c.code,
-          status: c.status,
-          requestedByName: c.requested_by_name,
-          requestedByRegNo: c.requested_by_reg_no,
-          studentCount: stuCounts[c.id] || 0,
-          pollCount: pollCounts[c.id] || 0,
-          createdAt: c.created_at,
-          approvedAt: c.approved_at
-        })).sort((a, b) => (statusOrder[a.status] ?? 9) - (statusOrder[b.status] ?? 9));
-
+        list.sort((a, b) => (statusOrder[a.status] ?? 9) - (statusOrder[b.status] ?? 9));
         return json({ classrooms: list });
       }
 
@@ -919,51 +1016,92 @@ export async function onRequest(context) {
         const decision = body.decision === 'approved' ? 'approved' : body.decision === 'rejected' ? 'rejected' : null;
         if (!decision) return json({ error: 'Decision must be "approved" or "rejected".' }, 400);
         if (classroomId === 'cls_aiml_2025_2029' && decision === 'rejected') {
-          return json({ error: 'Cannot reject the primary AIML 2025-2029 classroom.' }, 409);
+          return json({ error: 'Cannot deactivate the primary AIML 2025-2029 classroom.' }, 409);
         }
 
         const cls = await getClassroomById(env, classroomId);
         if (!cls) return json({ error: 'Classroom not found.' }, 404);
 
-        await sb(env, `classrooms?id=eq.${encodeURIComponent(classroomId)}`, {
-          method: 'PATCH',
-          body: {
-            status: decision,
-            approved_by: user.reg_no,
-            approved_at: new Date().toISOString(),
-            updated_at: new Date().toISOString()
-          }
-        });
-
-        // Activate or deactivate the requesting classroom admin account
-        if (cls.requested_by_reg_no) {
-          await sb(env, `class_users?classroom_id=eq.${encodeURIComponent(classroomId)}&reg_no=eq.${encodeURIComponent(cls.requested_by_reg_no)}`, {
-            method: 'PATCH',
-            body: { active: decision === 'approved', updated_at: new Date().toISOString() }
+        if (decision === 'approved') {
+          // 1. Provision 4 brand-new dedicated physical PostgreSQL tables!
+          const prov = await sb(env, 'rpc/provision_classroom_tables', {
+            method: 'POST',
+            body: { p_prefix: cls.table_prefix }
           });
-        }
+          if (!prov || !prov.ok) {
+            return json({ error: (prov && prov.error) || 'Could not create classroom tables.' }, 500);
+          }
 
-        return json({
-          ok: true,
-          status: decision,
-          message: decision === 'approved'
-            ? `Classroom "${cls.name}" approved! Its admin can now sign in.`
-            : `Classroom "${cls.name}" rejected.`
-        });
+          // 2. Seed creator admin inside their brand-new classroom table (if not already present)
+          const ct = tableNames(cls.table_prefix);
+          const existingDir = await lookupAuthDirectory(env, cls.requested_by_reg_no);
+          if (!existingDir && cls.requested_by_reg_no) {
+            const adminId = genId('usr');
+            await sbWithRetry(env, ct.students, {
+              method: 'POST',
+              body: {
+                id: adminId,
+                reg_no: cls.requested_by_reg_no,
+                aliases: [],
+                name: cls.requested_by_name || cls.requested_by_reg_no,
+                role: 'admin',
+                is_super_admin: false,
+                in_roster: false,
+                active: true,
+                password_hash: cls.pending_admin_password_hash || null,
+                must_change_password: !cls.pending_admin_password_hash
+              }
+            });
+            await sb(env, 'auth_directory', {
+              method: 'POST',
+              body: { login_id: cls.requested_by_reg_no, classroom_id: cls.id, user_id: adminId }
+            });
+          }
+
+          await sb(env, `classrooms?id=eq.${encodeURIComponent(classroomId)}`, {
+            method: 'PATCH',
+            body: {
+              status: 'approved',
+              pending_admin_password_hash: null,
+              approved_by: user.reg_no,
+              approved_at: new Date().toISOString(),
+              updated_at: new Date().toISOString()
+            }
+          });
+          return json({
+            ok: true,
+            status: 'approved',
+            message: `Approved "${cls.name}" with its own separate tables (${cls.table_prefix}_*). Its admin can now sign in and share the invite link!`
+          });
+        } else {
+          await sb(env, `classrooms?id=eq.${encodeURIComponent(classroomId)}`, {
+            method: 'PATCH',
+            body: { status: 'rejected', updated_at: new Date().toISOString() }
+          });
+          return json({ ok: true, status: 'rejected', message: `Classroom "${cls.name}" deactivated.` });
+        }
       }
 
       return json({ error: 'Super admin endpoint not found.' }, 404);
     }
 
     // -----------------------------------------------------------------------
-    // Admin-only routes (strictly scoped to user.classroom_id)
+    // Admin-only routes (operate strictly on THIS classroom's own 4 tables!)
     // -----------------------------------------------------------------------
     if (pathname.startsWith('/api/admin/')) {
       if (user.role !== 'admin') {
         return json({ error: 'Only classroom admins can perform this action.' }, 403);
       }
-      const clsId = user.classroom_id;
-      const clsEnc = encodeURIComponent(clsId);
+
+      // Regenerate Student Invite / Join Link token
+      if (method === 'POST' && pathname === '/api/admin/invite/regenerate') {
+        const nextToken = makeJoinToken();
+        await sb(env, `classrooms?id=eq.${encodeURIComponent(classroom.id)}`, {
+          method: 'PATCH',
+          body: { join_token: nextToken, updated_at: new Date().toISOString() }
+        });
+        return json({ ok: true, joinToken: nextToken, message: 'Invite link regenerated! Previous link is now invalid.' });
+      }
 
       if (method === 'POST' && pathname === '/api/admin/polls') {
         const body = await readJson(request);
@@ -971,11 +1109,10 @@ export async function onRequest(context) {
         if (val.error) return json({ error: val.error }, 400);
         const pollId = genId('poll');
         const nowIso = new Date().toISOString();
-        await sb(env, 'polls', {
+        await sb(env, T.polls, {
           method: 'POST',
           body: {
             id: pollId,
-            classroom_id: clsId,
             title: val.value.title,
             description: val.value.description,
             allow_multiple: val.value.allow_multiple,
@@ -986,27 +1123,27 @@ export async function onRequest(context) {
             updated_at: nowIso
           }
         });
-        await sb(env, 'poll_options', {
+        await sb(env, T.options, {
           method: 'POST',
           body: val.value.options.map((o) => ({ ...o, poll_id: pollId }))
         });
-        const poll = await buildSinglePollForUser(env, pollId, user);
+        const poll = await buildSinglePollForUser(env, T, pollId, user);
         return json({ poll }, 201);
       }
 
       const adminPollMatch = pathname.match(/^\/api\/admin\/polls\/([^/]+)$/);
       if (adminPollMatch && method === 'PUT') {
         const pollId = decodeURIComponent(adminPollMatch[1]);
-        const existingPolls = await sb(env, `polls?id=eq.${encodeURIComponent(pollId)}&classroom_id=eq.${clsEnc}&limit=1`);
+        const existingPolls = await sb(env, `${T.polls}?id=eq.${encodeURIComponent(pollId)}&limit=1`);
         if (!Array.isArray(existingPolls) || existingPolls.length === 0) return json({ error: 'Poll not found.' }, 404);
-        const existingOpts = await sb(env, `poll_options?poll_id=eq.${encodeURIComponent(pollId)}`);
+        const existingOpts = await sb(env, `${T.options}?poll_id=eq.${encodeURIComponent(pollId)}`);
         const existingOptIds = new Set((existingOpts || []).map((o) => o.id));
 
         const body = await readJson(request);
         const val = validatePollPayload(body, existingOptIds);
         if (val.error) return json({ error: val.error }, 400);
 
-        await sb(env, `polls?id=eq.${encodeURIComponent(pollId)}`, {
+        await sb(env, `${T.polls}?id=eq.${encodeURIComponent(pollId)}`, {
           method: 'PATCH',
           body: {
             title: val.value.title,
@@ -1017,76 +1154,59 @@ export async function onRequest(context) {
           }
         });
 
-        // Upsert kept/new options and delete removed options
         const newOptIds = new Set(val.value.options.map((o) => o.id));
         const removedIds = [...existingOptIds].filter((id) => !newOptIds.has(id));
-        await sb(env, 'poll_options', {
+        await sb(env, T.options, {
           method: 'POST',
           headers: { Prefer: 'resolution=merge-duplicates' },
           body: val.value.options.map((o) => ({ ...o, poll_id: pollId }))
         });
         for (const remId of removedIds) {
-          await sb(env, `poll_options?id=eq.${encodeURIComponent(remId)}&poll_id=eq.${encodeURIComponent(pollId)}`, {
-            method: 'DELETE'
-          });
+          await sb(env, `${T.options}?id=eq.${encodeURIComponent(remId)}&poll_id=eq.${encodeURIComponent(pollId)}`, { method: 'DELETE' });
         }
-        // Clean removed option IDs out of existing responses
         if (removedIds.length > 0) {
-          const resps = await sb(env, `poll_responses?poll_id=eq.${encodeURIComponent(pollId)}`);
+          const resps = await sb(env, `${T.responses}?poll_id=eq.${encodeURIComponent(pollId)}`);
           for (const r of resps || []) {
             const filtered = (r.option_ids || []).filter((id) => newOptIds.has(id));
             if (filtered.length === (r.option_ids || []).length) continue;
-            if (filtered.length === 0) {
-              await sb(env, `poll_responses?id=eq.${encodeURIComponent(r.id)}`, { method: 'DELETE' });
-            } else {
-              await sb(env, `poll_responses?id=eq.${encodeURIComponent(r.id)}`, {
-                method: 'PATCH',
-                body: { option_ids: filtered }
-              });
-            }
+            if (filtered.length === 0) await sb(env, `${T.responses}?id=eq.${encodeURIComponent(r.id)}`, { method: 'DELETE' });
+            else await sb(env, `${T.responses}?id=eq.${encodeURIComponent(r.id)}`, { method: 'PATCH', body: { option_ids: filtered } });
           }
         }
-
-        const poll = await buildSinglePollForUser(env, pollId, user);
+        const poll = await buildSinglePollForUser(env, T, pollId, user);
         return json({ poll });
       }
 
       if (adminPollMatch && method === 'DELETE') {
         const pollId = decodeURIComponent(adminPollMatch[1]);
-        await sb(env, `polls?id=eq.${encodeURIComponent(pollId)}&classroom_id=eq.${clsEnc}`, { method: 'DELETE' });
+        await sb(env, `${T.polls}?id=eq.${encodeURIComponent(pollId)}`, { method: 'DELETE' });
         return json({ ok: true });
       }
 
       const statusMatch = pathname.match(/^\/api\/admin\/polls\/([^/]+)\/status$/);
       if (statusMatch && method === 'POST') {
         const pollId = decodeURIComponent(statusMatch[1]);
-        const existingPolls = await sb(env, `polls?id=eq.${encodeURIComponent(pollId)}&classroom_id=eq.${clsEnc}&limit=1`);
+        const existingPolls = await sb(env, `${T.polls}?id=eq.${encodeURIComponent(pollId)}&limit=1`);
         if (!Array.isArray(existingPolls) || existingPolls.length === 0) return json({ error: 'Poll not found.' }, 404);
-        const existing = existingPolls[0];
         const body = await readJson(request);
         if (body.status !== 'open' && body.status !== 'closed') return json({ error: 'Invalid status.' }, 400);
-
         const patch = { status: body.status, updated_at: new Date().toISOString() };
-        if (body.status === 'open' && existing.deadline && Date.parse(existing.deadline) <= Date.now()) {
+        if (body.status === 'open' && existingPolls[0].deadline && Date.parse(existingPolls[0].deadline) <= Date.now()) {
           patch.deadline = null;
         }
-        await sb(env, `polls?id=eq.${encodeURIComponent(pollId)}&classroom_id=eq.${clsEnc}`, { method: 'PATCH', body: patch });
-        const poll = await buildSinglePollForUser(env, pollId, user);
+        await sb(env, `${T.polls}?id=eq.${encodeURIComponent(pollId)}`, { method: 'PATCH', body: patch });
+        const poll = await buildSinglePollForUser(env, T, pollId, user);
         return json({ poll });
       }
 
       const exportMatch = pathname.match(/^\/api\/admin\/polls\/([^/]+)\/export$/);
       if (exportMatch && method === 'GET') {
         const pollId = decodeURIComponent(exportMatch[1]);
-        const data = await buildPollParticipants(env, pollId, clsId, true);
+        const data = await buildPollParticipants(env, T, pollId, true);
         if (!data) return json({ error: 'Poll not found.' }, 404);
         const lines = [['Register Number', 'Name', 'Status', 'Selection', 'Updated At'].map(csvCell).join(',')];
-        for (const r of data.polled) {
-          lines.push([r.regNo, r.name, 'Polled', r.optionLabels.join('; '), r.updatedAt].map(csvCell).join(','));
-        }
-        for (const m of data.unpolled) {
-          lines.push([m.regNo, m.name, 'Unpolled', '', ''].map(csvCell).join(','));
-        }
+        for (const r of data.polled) lines.push([r.regNo, r.name, 'Polled', r.optionLabels.join('; '), r.updatedAt].map(csvCell).join(','));
+        for (const m of data.unpolled) lines.push([m.regNo, m.name, 'Unpolled', '', ''].map(csvCell).join(','));
         const safeName = data.poll.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'poll-results';
         return new Response('\uFEFF' + lines.join('\r\n'), {
           status: 200,
@@ -1098,13 +1218,11 @@ export async function onRequest(context) {
         });
       }
 
-      // List accounts (scoped to this classroom)
       if (method === 'GET' && pathname === '/api/admin/students') {
-        const rows = await sb(env, `class_users?select=*&classroom_id=eq.${clsEnc}&order=in_roster.asc,reg_no.asc`);
-        return json({ students: (rows || []).map(sanitizeUserAdmin) });
+        const rows = await sb(env, `${T.students}?select=*&order=in_roster.asc,reg_no.asc`);
+        return json({ students: (rows || []).map((r) => sanitizeUserAdmin(r, classroom.id)) });
       }
 
-      // Add single account
       if (method === 'POST' && pathname === '/api/admin/students') {
         const body = await readJson(request);
         const regNo = normalizeRegNo(body.regNo || '');
@@ -1115,7 +1233,7 @@ export async function onRequest(context) {
 
         if (regNo.length < 3 || regNo.length > 40) return json({ error: 'Register Number / ID must be 3–40 characters.' }, 400);
         if (name.length < 2 || name.length > 100) return json({ error: 'Name must be 2–100 characters.' }, 400);
-        if (await findUserByLoginId(env, regNo)) return json({ error: `"${regNo}" already exists.` }, 409);
+        if (await lookupAuthDirectory(env, regNo)) return json({ error: `"${regNo}" already exists.` }, 409);
 
         let passwordHash = null;
         let mustChangePassword = true;
@@ -1125,12 +1243,12 @@ export async function onRequest(context) {
           mustChangePassword = false;
         }
 
-        const inserted = await sb(env, 'class_users', {
+        const newId = genId('usr');
+        const inserted = await sb(env, T.students, {
           method: 'POST',
           headers: { Prefer: 'return=representation' },
           body: {
-            id: genId('usr'),
-            classroom_id: clsId,
+            id: newId,
             reg_no: regNo,
             aliases: [],
             name,
@@ -1142,24 +1260,21 @@ export async function onRequest(context) {
             must_change_password: mustChangePassword
           }
         });
-        return json({ student: sanitizeUserAdmin(inserted[0]) }, 201);
+        await sb(env, 'auth_directory', { method: 'POST', body: { login_id: regNo, classroom_id: classroom.id, user_id: newId } });
+        return json({ student: sanitizeUserAdmin(inserted[0], classroom.id) }, 201);
       }
 
-      // Bulk import
       if (method === 'POST' && pathname === '/api/admin/students/bulk') {
         const body = await readJson(request);
         const lines = String(body.text || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
         if (lines.length === 0) return json({ error: 'Paste at least one line: RegisterNumber, Name' }, 400);
         if (lines.length > 500) return json({ error: 'You can import up to 500 students at a time.' }, 400);
 
-        const existingRows = await sb(env, 'class_users?select=reg_no,aliases');
-        const existingSet = new Set();
-        for (const row of existingRows || []) {
-          existingSet.add(row.reg_no);
-          for (const a of row.aliases || []) existingSet.add(a);
-        }
+        const existingRows = await sb(env, 'auth_directory?select=login_id');
+        const existingSet = new Set((existingRows || []).map((r) => r.login_id));
 
         const toInsert = [];
+        const dirInsert = [];
         let skipped = 0;
         const errors = [];
         lines.forEach((line, idx) => {
@@ -1170,47 +1285,32 @@ export async function onRequest(context) {
             const m = line.match(/^(\S+)\s+(.+)$/);
             parts = m ? [m[1], m[2]] : [line];
           }
-          if (parts.length < 2 || !parts[1]) {
-            errors.push(`Line ${idx + 1}: missing name`);
-            return;
-          }
+          if (parts.length < 2 || !parts[1]) { errors.push(`Line ${idx + 1}: missing name`); return; }
           const regNo = normalizeRegNo(parts[0]);
           const name = parts[1].trim().toUpperCase();
-          if (regNo.length < 3 || name.length < 2) {
-            errors.push(`Line ${idx + 1}: invalid register number or name`);
-            return;
-          }
-          if (existingSet.has(regNo)) {
-            skipped += 1;
-            return;
-          }
+          if (regNo.length < 3 || name.length < 2) { errors.push(`Line ${idx + 1}: invalid register number or name`); return; }
+          if (existingSet.has(regNo)) { skipped += 1; return; }
           existingSet.add(regNo);
+          const id = genId('usr');
           toInsert.push({
-            id: genId('usr'),
-            classroom_id: clsId,
-            reg_no: regNo,
-            aliases: [],
-            name: name.slice(0, 100),
-            role: 'student',
-            is_super_admin: false,
-            in_roster: true,
-            active: true,
-            password_hash: null,
-            must_change_password: true
+            id, reg_no: regNo, aliases: [], name: name.slice(0, 100),
+            role: 'student', is_super_admin: false, in_roster: true, active: true,
+            password_hash: null, must_change_password: true
           });
+          dirInsert.push({ login_id: regNo, classroom_id: classroom.id, user_id: id });
         });
 
         if (toInsert.length > 0) {
-          await sb(env, 'class_users', { method: 'POST', body: toInsert });
+          await sb(env, T.students, { method: 'POST', body: toInsert });
+          await sb(env, 'auth_directory', { method: 'POST', body: dirInsert });
         }
         return json({ added: toInsert.length, skipped, errors });
       }
 
-      // Update account (scoped to this classroom)
       const studentMatch = pathname.match(/^\/api\/admin\/students\/([^/]+)$/);
       if (studentMatch && method === 'PUT') {
         const id = decodeURIComponent(studentMatch[1]);
-        const rows = await sb(env, `class_users?id=eq.${encodeURIComponent(id)}&classroom_id=eq.${clsEnc}&limit=1`);
+        const rows = await sb(env, `${T.students}?id=eq.${encodeURIComponent(id)}&limit=1`);
         if (!Array.isArray(rows) || rows.length === 0) return json({ error: 'Account not found.' }, 404);
         const target = rows[0];
 
@@ -1222,41 +1322,42 @@ export async function onRequest(context) {
         const inRoster = body.inRoster !== undefined ? Boolean(body.inRoster) : target.in_roster;
 
         if (regNo.length < 3 || name.length < 2) return json({ error: 'Please enter a valid Register Number and Name.' }, 400);
-        const conflict = await sb(env, `class_users?reg_no=eq.${encodeURIComponent(regNo)}&id=neq.${encodeURIComponent(id)}&limit=1`);
-        if (Array.isArray(conflict) && conflict.length > 0) return json({ error: `"${regNo}" is already taken.` }, 409);
+        if (regNo !== target.reg_no && await lookupAuthDirectory(env, regNo)) {
+          return json({ error: `"${regNo}" is already registered.` }, 409);
+        }
 
         if (target.role === 'admin' && target.active && !(role === 'admin' && active)) {
-          const otherAdmins = await sb(env, `class_users?role=eq.admin&active=eq.true&classroom_id=eq.${clsEnc}&id=neq.${encodeURIComponent(id)}&select=id`);
+          const otherAdmins = await sb(env, `${T.students}?role=eq.admin&active=eq.true&id=neq.${encodeURIComponent(id)}&select=id`);
           if (!Array.isArray(otherAdmins) || otherAdmins.length === 0) {
             return json({ error: 'Cannot remove admin access from the last active admin.' }, 409);
           }
         }
 
         const patch = { reg_no: regNo, name, role, active, in_roster: inRoster, updated_at: new Date().toISOString() };
-        if (role === 'student' && target.role === 'admin') {
-          patch.password_hash = null;
-          patch.must_change_password = false;
-        } else if (role === 'admin' && body.password && typeof body.password === 'string') {
+        if (body.password && typeof body.password === 'string') {
           if (body.password.length < 6) return json({ error: 'Password must be at least 6 characters.' }, 400);
           patch.password_hash = await hashPassword(body.password);
           patch.must_change_password = false;
-          await revokeUserSessions(env, id, id === user.id ? tokenHash : null);
+          await revokeUserSessions(env, classroom.id, id, id === user.id ? tokenHash : null);
         }
-        if (!active) await revokeUserSessions(env, id);
+        if (!active) await revokeUserSessions(env, classroom.id, id);
 
-        const updated = await sb(env, `class_users?id=eq.${encodeURIComponent(id)}`, {
+        const updated = await sb(env, `${T.students}?id=eq.${encodeURIComponent(id)}`, {
           method: 'PATCH',
           headers: { Prefer: 'return=representation' },
           body: patch
         });
-        return json({ student: sanitizeUserAdmin(updated[0]) });
+        if (regNo !== target.reg_no) {
+          await sb(env, `auth_directory?login_id=eq.${encodeURIComponent(target.reg_no)}`, { method: 'DELETE' });
+          await sb(env, 'auth_directory', { method: 'POST', body: { login_id: regNo, classroom_id: classroom.id, user_id: id } });
+        }
+        return json({ student: sanitizeUserAdmin(updated[0], classroom.id) });
       }
 
-      // One-click promote / demote Admin role (scoped to this classroom)
       const roleMatch = pathname.match(/^\/api\/admin\/students\/([^/]+)\/role$/);
       if (roleMatch && method === 'POST') {
         const id = decodeURIComponent(roleMatch[1]);
-        const rows = await sb(env, `class_users?id=eq.${encodeURIComponent(id)}&classroom_id=eq.${clsEnc}&limit=1`);
+        const rows = await sb(env, `${T.students}?id=eq.${encodeURIComponent(id)}&limit=1`);
         if (!Array.isArray(rows) || rows.length === 0) return json({ error: 'Account not found.' }, 404);
         const target = rows[0];
         const body = await readJson(request);
@@ -1264,63 +1365,53 @@ export async function onRequest(context) {
 
         if (target.role === 'admin' && nextRole === 'student') {
           if (id === user.id) return json({ error: 'You cannot remove your own admin role while signed in.' }, 409);
-          const otherAdmins = await sb(env, `class_users?role=eq.admin&active=eq.true&classroom_id=eq.${clsEnc}&id=neq.${encodeURIComponent(id)}&select=id`);
+          const otherAdmins = await sb(env, `${T.students}?role=eq.admin&active=eq.true&id=neq.${encodeURIComponent(id)}&select=id`);
           if (!Array.isArray(otherAdmins) || otherAdmins.length === 0) {
             return json({ error: 'Cannot remove admin access from the last active admin.' }, 409);
           }
         }
 
-        const updated = await sb(env, `class_users?id=eq.${encodeURIComponent(id)}`, {
+        const updated = await sb(env, `${T.students}?id=eq.${encodeURIComponent(id)}`, {
           method: 'PATCH',
           headers: { Prefer: 'return=representation' },
-          body: {
-            role: nextRole,
-            password_hash: null,
-            must_change_password: true,
-            updated_at: new Date().toISOString()
-          }
+          body: { role: nextRole, password_hash: null, must_change_password: true, updated_at: new Date().toISOString() }
         });
-        if (id !== user.id) await revokeUserSessions(env, id);
+        if (id !== user.id) await revokeUserSessions(env, classroom.id, id);
         return json({
-          student: sanitizeUserAdmin(updated[0]),
+          student: sanitizeUserAdmin(updated[0], classroom.id),
           message: nextRole === 'admin'
             ? `${target.name} is now an Admin (password: ${getAdminDefaultPassword(env)}, will change password on login).`
             : `${target.name} is now a Student (uses Register Number on next login, then sets a password).`
         });
       }
 
-      // Reset password -> clears password and triggers change-password popup on next login
       const resetMatch = pathname.match(/^\/api\/admin\/students\/([^/]+)\/reset-password$/);
       if (resetMatch && method === 'POST') {
         const id = decodeURIComponent(resetMatch[1]);
-        const rows = await sb(env, `class_users?id=eq.${encodeURIComponent(id)}&classroom_id=eq.${clsEnc}&limit=1`);
+        const rows = await sb(env, `${T.students}?id=eq.${encodeURIComponent(id)}&limit=1`);
         if (!Array.isArray(rows) || rows.length === 0) return json({ error: 'Account not found.' }, 404);
-        const target = rows[0];
-        await sb(env, `class_users?id=eq.${encodeURIComponent(id)}`, {
+        await sb(env, `${T.students}?id=eq.${encodeURIComponent(id)}`, {
           method: 'PATCH',
           body: { password_hash: null, must_change_password: true, updated_at: new Date().toISOString() }
         });
-        await revokeUserSessions(env, id, id === user.id ? tokenHash : null);
-        return json({
-          ok: true,
-          regNo: target.reg_no,
-          message: `Password reset for ${target.reg_no}. They must set a new password on their next sign-in.`
-        });
+        await revokeUserSessions(env, classroom.id, id, id === user.id ? tokenHash : null);
+        return json({ ok: true, regNo: rows[0].reg_no, message: `Password reset for ${rows[0].reg_no}. They must set a new password on next sign-in.` });
       }
 
-      // Delete account (scoped to this classroom)
       if (studentMatch && method === 'DELETE') {
         const id = decodeURIComponent(studentMatch[1]);
         if (id === user.id) return json({ error: 'You cannot delete your own account while signed in.' }, 409);
-        const rows = await sb(env, `class_users?id=eq.${encodeURIComponent(id)}&classroom_id=eq.${clsEnc}&limit=1`);
+        const rows = await sb(env, `${T.students}?id=eq.${encodeURIComponent(id)}&limit=1`);
         if (!Array.isArray(rows) || rows.length === 0) return json({ error: 'Account not found.' }, 404);
         if (rows[0].role === 'admin' && rows[0].active) {
-          const otherAdmins = await sb(env, `class_users?role=eq.admin&active=eq.true&classroom_id=eq.${clsEnc}&id=neq.${encodeURIComponent(id)}&select=id`);
+          const otherAdmins = await sb(env, `${T.students}?role=eq.admin&active=eq.true&id=neq.${encodeURIComponent(id)}&select=id`);
           if (!Array.isArray(otherAdmins) || otherAdmins.length === 0) {
             return json({ error: 'Cannot delete the last active admin account.' }, 409);
           }
         }
-        await sb(env, `class_users?id=eq.${encodeURIComponent(id)}`, { method: 'DELETE' });
+        await sb(env, `${T.students}?id=eq.${encodeURIComponent(id)}`, { method: 'DELETE' });
+        await sb(env, `auth_directory?classroom_id=eq.${encodeURIComponent(classroom.id)}&user_id=eq.${encodeURIComponent(id)}`, { method: 'DELETE' });
+        await revokeUserSessions(env, classroom.id, id);
         return json({ ok: true });
       }
 
