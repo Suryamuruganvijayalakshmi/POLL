@@ -1,11 +1,48 @@
 (function () {
   'use strict';
 
+  const THEME_KEY = 'classpoll_theme';
+
+  function getSavedTheme() {
+    try {
+      const saved = localStorage.getItem(THEME_KEY);
+      if (saved === 'light' || saved === 'dark') return saved;
+    } catch { /* ignore */ }
+    if (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) return 'light';
+    return 'dark';
+  }
+
+  function applyTheme(theme) {
+    const t = theme === 'light' ? 'light' : 'dark';
+    state.theme = t;
+    document.documentElement.setAttribute('data-theme', t);
+    try { localStorage.setItem(THEME_KEY, t); } catch { /* ignore */ }
+    if (window.ClassPollBackdrop && typeof window.ClassPollBackdrop.setTheme === 'function') {
+      window.ClassPollBackdrop.setTheme(t);
+    }
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) metaTheme.setAttribute('content', t === 'light' ? '#f3f6fc' : '#05070e');
+  }
+
+  function toggleTheme() {
+    applyTheme(state.theme === 'dark' ? 'light' : 'dark');
+    render();
+  }
+
+  function themeToggleButtonHtml(id) {
+    const isDark = state.theme === 'dark';
+    return `<button type="button" class="theme-toggle" id="${id}" aria-label="Switch to ${isDark ? 'light' : 'dark'} theme" title="Switch to ${isDark ? 'light' : 'dark'} mode">
+      ${isDark ? ICONS.sun : ICONS.moon}
+      <span class="theme-toggle-label">${isDark ? 'Light' : 'Dark'}</span>
+    </button>`;
+  }
+
   // -------------------------------------------------------------------------
   // State
   // -------------------------------------------------------------------------
   const state = {
     mode: 'server', // 'server' | 'preview'
+    theme: getSavedTheme(),
     health: null,
     user: null,
     sessionExpiresAt: null,
@@ -57,6 +94,8 @@
     trash: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>',
     edit: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>',
     reset: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>',
+    sun: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><line x1="12" y1="2" x2="12" y2="5"/><line x1="12" y1="19" x2="12" y2="22"/><line x1="4.93" y1="4.93" x2="7.05" y2="7.05"/><line x1="16.95" y1="16.95" x2="19.07" y2="19.07"/><line x1="2" y1="12" x2="5" y2="12"/><line x1="19" y1="12" x2="22" y2="12"/><line x1="4.93" y1="19.07" x2="7.05" y2="16.95"/><line x1="16.95" y1="7.05" x2="19.07" y2="4.93"/></svg>',
+    moon: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>',
     archive: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="21 8 21 21 3 21 3 8"/><rect x="1" y="3" width="22" height="5"/><line x1="10" y1="12" x2="14" y2="12"/></svg>'
   };
 
@@ -153,6 +192,7 @@
   // Boot & Data Loading (Always uses live backend on http/https!)
   // -------------------------------------------------------------------------
   async function init() {
+    applyTheme(state.theme);
     if (window.location.protocol === 'file:' && window.ClassPollDemo) {
       state.mode = 'preview';
       state.health = await window.ClassPollDemo.request('GET', '/api/health');
@@ -250,6 +290,11 @@
     const { totals, options = [] } = state.participantsData;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
 
+    const isDarkTheme = state.theme === 'dark';
+    const chartText = isDarkTheme ? '#F1F5F9' : '#0F172A';
+    const chartSub = isDarkTheme ? '#CBD5E1' : '#475569';
+    const chartTrack = isDarkTheme ? 'rgba(148,163,184,0.22)' : '#E2E8F0';
+
     // 1. Completion Donut Chart
     const donut = document.getElementById('completion-donut-canvas');
     if (donut) {
@@ -267,7 +312,7 @@
       ctx.lineCap = 'butt';
 
       if (totals.totalStudents === 0) {
-        ctx.strokeStyle = '#E2E8F0';
+        ctx.strokeStyle = chartTrack;
         ctx.beginPath();
         ctx.arc(cx, cy, r, 0, Math.PI * 2);
         ctx.stroke();
@@ -295,13 +340,13 @@
         ctx.stroke();
       }
 
-      ctx.fillStyle = '#0F172A';
+      ctx.fillStyle = chartText;
       ctx.font = '800 26px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(`${totals.responseRate}%`, cx, cy - 6);
 
-      ctx.fillStyle = '#64748B';
+      ctx.fillStyle = chartSub;
       ctx.font = '700 10.5px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
       ctx.fillText('POLLED', cx, cy + 15);
     }
@@ -321,7 +366,9 @@
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, wrapW, h);
 
-      const colors = ['#1D4ED8', '#0284C7', '#4F46E5', '#7C3AED', '#059669', '#D97706', '#E11D48'];
+      const colors = isDarkTheme
+        ? ['#60A5FA', '#818CF8', '#38BDF8', '#A78BFA', '#34D399', '#FBBF24', '#FB7185']
+        : ['#1D4ED8', '#0284C7', '#4F46E5', '#7C3AED', '#059669', '#D97706', '#E11D48'];
       const maxScale = Math.max(1, ...options.map((o) => (o.limit ? Math.max(o.limit, o.count) : o.count)));
       const padX = 2;
       const barW = wrapW - padX * 2;
@@ -331,13 +378,13 @@
         const label = opt.label.length > 36 ? opt.label.slice(0, 33) + '...' : opt.label;
         const countTxt = `${opt.count}${opt.limit ? ` / ${opt.limit}` : ''} (${opt.percentOfPolled}%)${opt.isFull ? ' FULL' : ''}`;
 
-        ctx.fillStyle = '#0F172A';
+        ctx.fillStyle = chartText;
         ctx.font = '600 12.5px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
         ctx.textAlign = 'left';
         ctx.textBaseline = 'top';
         ctx.fillText(label, padX, y);
 
-        ctx.fillStyle = opt.isFull ? '#BE123C' : '#475569';
+        ctx.fillStyle = opt.isFull ? (isDarkTheme ? '#FDA4AF' : '#BE123C') : chartSub;
         ctx.font = '600 12px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
         ctx.textAlign = 'right';
         ctx.fillText(countTxt, wrapW - padX, y);
@@ -345,7 +392,7 @@
         // Bar track
         const ty = y + 19;
         const th = 11;
-        ctx.fillStyle = '#E2E8F0';
+        ctx.fillStyle = chartTrack;
         roundRect(ctx, padX, ty, barW, th, 5);
         ctx.fill();
 
@@ -381,6 +428,7 @@
 
   function renderAuthScreen() {
     appEl.innerHTML = `
+      <div class="auth-theme-bar">${themeToggleButtonHtml('auth-theme-btn')}</div>
       <main class="auth-shell">
         <div class="auth-card">
           <div class="brand-row">
@@ -431,6 +479,9 @@
         <p class="auth-privacy-note">ClassPoll · Multi-Classroom Polling Platform</p>
       </main>
     `;
+
+    const authThemeBtn = document.getElementById('auth-theme-btn');
+    if (authThemeBtn) authThemeBtn.addEventListener('click', toggleTheme);
 
     const pwToggle = document.getElementById('pw-toggle-btn');
     if (pwToggle) {
@@ -548,6 +599,7 @@
             </div>
           </div>
           <div class="topbar-user">
+            ${themeToggleButtonHtml('header-theme-btn')}
             <span class="avatar-circle" aria-hidden="true">${esc(getInitials(state.user.name))}</span>
             <span class="topbar-name">${esc(state.user.name)}</span>
             <span class="badge ${isSuper ? 'badge-warning' : isAdmin ? 'badge-primary' : 'badge-neutral'}">${isSuper ? 'Super Admin' : isAdmin ? 'Admin' : esc(state.user.regNo)}</span>
@@ -587,6 +639,9 @@
         window.scrollTo({ top: 0, behavior: 'instant' });
       });
     });
+
+    const headerThemeBtn = document.getElementById('header-theme-btn');
+    if (headerThemeBtn) headerThemeBtn.addEventListener('click', toggleTheme);
 
     const headerLogout = document.getElementById('header-logout-btn');
     if (headerLogout) {
@@ -1493,6 +1548,7 @@
       </div>
 
       <section class="card mb-14">
+        <div class="kv-row"><span class="kv-label">Appearance</span><span class="kv-val">${themeToggleButtonHtml('account-theme-btn')}</span></div>
         <div class="kv-row"><span class="kv-label">Name</span><span class="kv-val">${esc(state.user.name)}</span></div>
         <div class="kv-row"><span class="kv-label">Classroom</span><span class="kv-val">${esc(state.user.classroomName || 'AIML 2025-2029')}${state.user.classroomSection ? ` · ${esc(state.user.classroomSection)}` : ''}</span></div>
         <div class="kv-row"><span class="kv-label">Register Number / ID</span><span class="kv-val reg-no-text">${esc(state.user.regNo)}</span></div>
@@ -1530,6 +1586,9 @@
   }
 
   function bindAccountHandlers() {
+    const accTheme = document.getElementById('account-theme-btn');
+    if (accTheme) accTheme.addEventListener('click', toggleTheme);
+
     const pwForm = document.getElementById('change-pw-form');
     if (pwForm) {
       pwForm.addEventListener('submit', async (e) => {
