@@ -720,6 +720,49 @@
     });
   }
 
+  let revealObserver = null;
+  let landingHeroPlayed = false;
+
+  function initLandingReveal() {
+    if (revealObserver) {
+      revealObserver.disconnect();
+      revealObserver = null;
+    }
+    const landing = appEl.querySelector('.lp-landing');
+    if (!landing) return;
+
+    // Prevent replaying hero entrance when toggling Show/Hide password or theme
+    if (landingHeroPlayed) {
+      landing.classList.add('lp-no-hero-anim');
+    } else {
+      landingHeroPlayed = true;
+    }
+
+    const targets = landing.querySelectorAll('[data-reveal]');
+    if (!targets.length) return;
+
+    const prefersReduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (prefersReduced || typeof IntersectionObserver !== 'function') {
+      targets.forEach((el) => el.classList.add('is-visible'));
+      return;
+    }
+
+    landing.classList.add('lp-reveal-ready');
+    revealObserver = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            entry.target.classList.add('is-visible');
+            revealObserver.unobserve(entry.target);
+          }
+        });
+      },
+      { threshold: 0.12, rootMargin: '0px 0px -32px 0px' }
+    );
+
+    targets.forEach((el) => revealObserver.observe(el));
+  }
+
   function renderAuthScreen() {
     appEl.innerHTML = `
       <div class="lp-landing">
@@ -814,7 +857,7 @@
 
         <section class="lp-section" id="how-it-works">
           <div class="lp-container">
-            <div class="lp-section-head">
+            <div class="lp-section-head" data-reveal>
               <p class="lp-kicker">Capabilities</p>
               <h2 class="lp-section-title">Everything required to run polls without spreadsheets or chat follow-ups.</h2>
               <p class="lp-section-sub">
@@ -822,27 +865,27 @@
               </p>
             </div>
             <div class="lp-feature-grid">
-              <article class="lp-feature-card">
+              <article class="lp-feature-card" data-reveal>
                 <h3>Separate tables per classroom</h3>
                 <p>Each approved classroom receives its own dedicated PostgreSQL tables for students, polls, options, and responses.</p>
               </article>
-              <article class="lp-feature-card">
+              <article class="lp-feature-card" data-reveal>
                 <h3>Polled &amp; unpolled lists</h3>
                 <p>View responded and missing members in two separate searchable lists with one-click copy for reminders.</p>
               </article>
-              <article class="lp-feature-card">
+              <article class="lp-feature-card" data-reveal>
                 <h3>Student invite links</h3>
                 <p>Admins share a single join link from their dashboard so new students register directly into the right classroom.</p>
               </article>
-              <article class="lp-feature-card">
+              <article class="lp-feature-card" data-reveal>
                 <h3>Charts &amp; PDF reports</h3>
                 <p>Completion donut charts, option bar graphs, CSV exports, and printable A4 PDF reports ready for faculty submission.</p>
               </article>
-              <article class="lp-feature-card">
+              <article class="lp-feature-card" data-reveal>
                 <h3>Account security</h3>
                 <p>PBKDF2 hashed passwords, mandatory password change on first login, strict 30-day sessions, and admin role management.</p>
               </article>
-              <article class="lp-feature-card">
+              <article class="lp-feature-card" data-reveal>
                 <h3>Live synchronization</h3>
                 <p>Vote counts, participant lists, charts, and pending classroom approvals stay up to date automatically.</p>
               </article>
@@ -852,7 +895,7 @@
 
         <section class="lp-section lp-section-alt" id="products">
           <div class="lp-container">
-            <div class="lp-section-head">
+            <div class="lp-section-head" data-reveal>
               <p class="lp-kicker">SignBridge Products</p>
               <h2 class="lp-section-title">Software and utility tools built under SignBridge.</h2>
               <p class="lp-section-sub">
@@ -860,7 +903,7 @@
               </p>
             </div>
             <div class="lp-product-grid">
-              <article class="lp-product-card">
+              <article class="lp-product-card" data-reveal>
                 <div>
                   <div class="lp-product-card-top">
                     <span class="lp-product-category">Classroom Polling</span>
@@ -872,7 +915,7 @@
                 <a class="lp-product-link" href="#login">Sign in to LostPoll</a>
               </article>
 
-              <article class="lp-product-card">
+              <article class="lp-product-card" data-reveal>
                 <div>
                   <div class="lp-product-card-top">
                     <span class="lp-product-category">NFC Smart Cards</span>
@@ -884,7 +927,7 @@
                 <a class="lp-product-link" href="https://nfc.signbridge.click" target="_blank" rel="noopener noreferrer">nfc.signbridge.click</a>
               </article>
 
-              <article class="lp-product-card">
+              <article class="lp-product-card" data-reveal>
                 <div>
                   <div class="lp-product-card-top">
                     <span class="lp-product-category">Browser Utility Hub</span>
@@ -896,7 +939,7 @@
                 <a class="lp-product-link" href="https://toolsaga.in" target="_blank" rel="noopener noreferrer">toolsaga.in</a>
               </article>
 
-              <article class="lp-product-card">
+              <article class="lp-product-card" data-reveal>
                 <div>
                   <div class="lp-product-card-top">
                     <span class="lp-product-category">Agri-Tech Platform</span>
@@ -908,7 +951,7 @@
                 <a class="lp-product-link" href="https://signbridge.click" target="_blank" rel="noopener noreferrer">signbridge.click</a>
               </article>
 
-              <article class="lp-product-card lp-product-card-wide">
+              <article class="lp-product-card lp-product-card-wide" data-reveal>
                 <div>
                   <div class="lp-product-card-top">
                     <span class="lp-product-category">Engineering Studio</span>
@@ -926,7 +969,7 @@
         <footer class="lp-contact-band" id="contact">
           <div class="lp-container">
             <div class="lp-contact-grid">
-              <div>
+              <div data-reveal>
                 <p class="lp-kicker lp-kicker-light">Contact</p>
                 <h2 class="lp-contact-title">Get in touch with SignBridge.</h2>
                 <p class="lp-contact-sub">
@@ -934,23 +977,23 @@
                 </p>
               </div>
               <div class="lp-contact-table">
-                <a class="lp-contact-item" href="https://signbridge.click" target="_blank" rel="noopener noreferrer">
+                <a class="lp-contact-item" data-reveal href="https://signbridge.click" target="_blank" rel="noopener noreferrer">
                   <span>Website</span>
                   <strong>signbridge.click</strong>
                 </a>
-                <a class="lp-contact-item" href="https://nfc.signbridge.click" target="_blank" rel="noopener noreferrer">
+                <a class="lp-contact-item" data-reveal href="https://nfc.signbridge.click" target="_blank" rel="noopener noreferrer">
                   <span>SignTap NFC</span>
                   <strong>nfc.signbridge.click</strong>
                 </a>
-                <a class="lp-contact-item" href="https://toolsaga.in" target="_blank" rel="noopener noreferrer">
+                <a class="lp-contact-item" data-reveal href="https://toolsaga.in" target="_blank" rel="noopener noreferrer">
                   <span>ToolSaga</span>
                   <strong>toolsaga.in</strong>
                 </a>
-                <a class="lp-contact-item" href="mailto:signbridge.aiauto@gmail.com">
+                <a class="lp-contact-item" data-reveal href="mailto:signbridge.aiauto@gmail.com">
                   <span>Email</span>
                   <strong class="allow-select">signbridge.aiauto@gmail.com</strong>
                 </a>
-                <a class="lp-contact-item" href="tel:+919842253267">
+                <a class="lp-contact-item" data-reveal href="tel:+919842253267">
                   <span>Phone</span>
                   <strong class="allow-select">+91 98422 53267</strong>
                 </a>
@@ -973,6 +1016,8 @@
 
     const authThemeBtn = document.getElementById('auth-theme-btn');
     if (authThemeBtn) authThemeBtn.addEventListener('click', toggleTheme);
+
+    initLandingReveal();
 
     const pwToggle = document.getElementById('pw-toggle-btn');
     if (pwToggle) {
@@ -2045,6 +2090,7 @@
     state.modal = null;
     state.authError = '';
     state.activeTab = 'open';
+    landingHeroPlayed = false;
     toast('Signed out.');
     render();
   }

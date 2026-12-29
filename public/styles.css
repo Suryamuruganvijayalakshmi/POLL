@@ -3174,3 +3174,223 @@ a,
     font-size: 20px;
   }
 }
+
+/* ==========================================================================
+ * Refined Motion & Scroll-Reveal System (GPU-only, zero background clutter)
+ * ========================================================================== */
+
+@keyframes lpRiseIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 18px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes lpCardIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 22px, 0) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.lp-nav {
+  animation: lpRiseIn 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.lp-nav-links a {
+  position: relative;
+}
+
+.lp-nav-links a::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -4px;
+  height: 1.5px;
+  background: var(--lp-ink);
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.lp-nav-links a:hover::after {
+  transform: scaleX(1);
+}
+
+/* Staggered Hero entrance */
+.lp-eyebrow-text {
+  animation: lpRiseIn 0.5s cubic-bezier(0.22, 1, 0.36, 1) 0.04s both;
+}
+
+.lp-hero-title {
+  animation: lpRiseIn 0.58s cubic-bezier(0.22, 1, 0.36, 1) 0.1s both;
+}
+
+.lp-hero-sub {
+  animation: lpRiseIn 0.58s cubic-bezier(0.22, 1, 0.36, 1) 0.18s both;
+}
+
+.lp-hero-actions {
+  animation: lpRiseIn 0.56s cubic-bezier(0.22, 1, 0.36, 1) 0.26s both;
+}
+
+.lp-metrics {
+  animation: lpRiseIn 0.56s cubic-bezier(0.22, 1, 0.36, 1) 0.34s both;
+}
+
+.lp-login-card {
+  animation: lpCardIn 0.62s cubic-bezier(0.22, 1, 0.36, 1) 0.16s both;
+}
+
+.lp-no-hero-anim .lp-nav,
+.lp-no-hero-anim .lp-eyebrow-text,
+.lp-no-hero-anim .lp-hero-title,
+.lp-no-hero-anim .lp-hero-sub,
+.lp-no-hero-anim .lp-hero-actions,
+.lp-no-hero-anim .lp-metrics,
+.lp-no-hero-anim .lp-login-card {
+  animation: none;
+}
+
+/* Interactive button & card micro-motion */
+.lp-btn-ink,
+.lp-btn-outline,
+.lp-nav-cta {
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.16s ease, background-color 0.16s ease, border-color 0.16s ease, box-shadow 0.2s ease;
+}
+
+.lp-btn-ink:hover,
+.lp-nav-cta:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px -6px rgba(15, 23, 42, 0.28);
+}
+
+.lp-btn-outline:hover {
+  transform: translateY(-1px);
+  border-color: var(--lp-ink);
+}
+
+.lp-btn-ink:active,
+.lp-btn-outline:active,
+.lp-nav-cta:active {
+  transform: translateY(0) scale(0.985);
+}
+
+.lp-feature-card {
+  transition: background-color 0.2s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.lp-feature-card:hover {
+  background: var(--lp-bg-alt);
+}
+
+.lp-product-card {
+  transition: border-color 0.2s ease, transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.24s ease;
+}
+
+.lp-product-card:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 12px 26px -14px rgba(15, 23, 42, 0.16);
+}
+
+html[data-theme="dark"] .lp-product-card:hover {
+  box-shadow: 0 12px 28px -12px rgba(0, 0, 0, 0.55);
+}
+
+.lp-product-link {
+  transition: color 0.16s ease, transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.lp-product-card:hover .lp-product-link {
+  transform: translateX(3px);
+}
+
+.lp-contact-item {
+  transition: padding-left 0.2s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s ease;
+}
+
+.lp-contact-item:hover {
+  padding-left: 8px;
+  border-bottom-color: rgba(255, 255, 255, 0.35);
+}
+
+/* Scroll-reveal utility (activated cleanly by IntersectionObserver) */
+.lp-reveal-ready [data-reveal] {
+  opacity: 0;
+  transform: translate3d(0, 20px, 0);
+  transition: opacity 0.56s cubic-bezier(0.22, 1, 0.36, 1), transform 0.56s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.lp-reveal-ready [data-reveal].is-visible {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+}
+
+/* Staggered grid children when revealed */
+.lp-reveal-ready .lp-feature-card[data-reveal]:nth-child(2),
+.lp-reveal-ready .lp-product-card[data-reveal]:nth-child(2),
+.lp-reveal-ready .lp-contact-item[data-reveal]:nth-child(2) {
+  transition-delay: 0.06s;
+}
+
+.lp-reveal-ready .lp-feature-card[data-reveal]:nth-child(3),
+.lp-reveal-ready .lp-product-card[data-reveal]:nth-child(3),
+.lp-reveal-ready .lp-contact-item[data-reveal]:nth-child(3) {
+  transition-delay: 0.12s;
+}
+
+.lp-reveal-ready .lp-feature-card[data-reveal]:nth-child(4),
+.lp-reveal-ready .lp-product-card[data-reveal]:nth-child(4),
+.lp-reveal-ready .lp-contact-item[data-reveal]:nth-child(4) {
+  transition-delay: 0.18s;
+}
+
+.lp-reveal-ready .lp-feature-card[data-reveal]:nth-child(5),
+.lp-reveal-ready .lp-product-card[data-reveal]:nth-child(5),
+.lp-reveal-ready .lp-contact-item[data-reveal]:nth-child(5) {
+  transition-delay: 0.24s;
+}
+
+.lp-reveal-ready .lp-feature-card[data-reveal]:nth-child(6) {
+  transition-delay: 0.3s;
+}
+
+/* Accessibility: respect reduced motion preference */
+@media (prefers-reduced-motion: reduce) {
+  .lp-nav,
+  .lp-eyebrow-text,
+  .lp-hero-title,
+  .lp-hero-sub,
+  .lp-hero-actions,
+  .lp-metrics,
+  .lp-login-card {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+
+  .lp-reveal-ready [data-reveal] {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
+  }
+
+  .lp-btn-ink,
+  .lp-btn-outline,
+  .lp-nav-cta,
+  .lp-product-card,
+  .lp-feature-card,
+  .lp-contact-item,
+  .lp-product-link {
+    transition: none !important;
+  }
+}
