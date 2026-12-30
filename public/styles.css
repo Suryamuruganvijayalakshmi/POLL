@@ -2318,7 +2318,7 @@ html[data-theme="dark"] .live-badge {
 }
 
 /* ==========================================================================
- * LostPoll Ã— SignBridge â€” Clean Professional SaaS Layout (No Background FX)
+ * LostPoll x Zenithway Solutions - Clean Professional SaaS Layout (No Background FX)
  * ========================================================================== */
 
 .lp-mark {
@@ -2436,6 +2436,7 @@ html[data-theme="dark"] .lp-landing {
   font-size: 13px;
   font-weight: 500;
   color: var(--lp-muted);
+  white-space: nowrap;
 }
 
 .lp-nav-links {
@@ -2720,7 +2721,7 @@ html[data-theme="dark"] .lp-login-card {
   color: var(--lp-muted);
 }
 
-/* SignBridge Products directory */
+/* Zenithway Solutions Products directory */
 .lp-product-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

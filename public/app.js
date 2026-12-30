@@ -581,7 +581,7 @@
             <span class="lp-mark lp-mark-sm" aria-hidden="true"><i></i><i></i></span>
             <div>
               <h1 class="brand-title">LostPoll</h1>
-              <p class="brand-subtitle">Student Classroom Invite · by SignBridge</p>
+              <p class="brand-subtitle">Student Classroom Invite · by Zenithway Solutions</p>
             </div>
           </div>
 
@@ -623,7 +623,7 @@
             </div>
           `}
         </div>
-        <p class="auth-privacy-note">LostPoll by SignBridge · Separate isolated database tables per classroom</p>
+        <p class="auth-privacy-note">LostPoll by Zenithway Solutions · Separate isolated database tables per classroom</p>
       </main>
     `;
 
@@ -731,7 +731,7 @@
     });
     appEl.querySelectorAll('[data-share-invite-wa]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const msg = `Join *${state.user.classroomName || 'LostPoll'}* on LostPoll (by SignBridge) to vote in classroom polls:\n${btn.dataset.shareInviteWa}`;
+        const msg = `Join *${state.user.classroomName || 'LostPoll'}* on LostPoll (by Zenithway Solutions) to vote in classroom polls:\n${btn.dataset.shareInviteWa}`;
         copyText(msg, 'WhatsApp message copied!');
       });
     });
@@ -803,7 +803,7 @@
               <span class="lp-mark lp-mark-sm" aria-hidden="true"><i></i><i></i></span>
               <span class="lp-nav-brand-text">LostPoll</span>
               <span class="lp-nav-divider" aria-hidden="true"></span>
-              <span class="lp-nav-parent">SignBridge</span>
+              <span class="lp-nav-parent">Zenithway Solutions</span>
             </a>
             <nav class="lp-nav-links" aria-label="Primary">
               <a href="#launch-film">Film</a>
@@ -821,7 +821,7 @@
         <section class="lp-hero" id="top">
           <div class="lp-hero-grid">
             <div class="lp-hero-left">
-              <p class="lp-eyebrow-text">A product by SignBridge</p>
+              <p class="lp-eyebrow-text">A product by Zenithway Solutions</p>
               <h1 class="lp-hero-title">Classroom polls with complete attendance clarity.</h1>
               <p class="lp-hero-sub">
                 Create polls and sign-ups in seconds, separate polled and unpolled members automatically,
@@ -906,7 +906,7 @@
                 controls
                 playsinline
                 preload="metadata"
-                aria-label="LostPoll by SignBridge launch film"
+                aria-label="LostPoll by Zenithway Solutions launch film"
               >
                 Your browser does not support embedded video. <a href="/media/lostpoll-launch-film.mp4">Download the launch film</a>.
               </video>
@@ -955,10 +955,10 @@
         <section class="lp-section" id="products">
           <div class="lp-container">
             <div class="lp-section-head" data-reveal>
-              <p class="lp-kicker">SignBridge Products</p>
-              <h2 class="lp-section-title">Software and utility tools built under SignBridge.</h2>
+              <p class="lp-kicker">Zenithway Solutions Products</p>
+              <h2 class="lp-section-title">Software and utility tools built under Zenithway Solutions.</h2>
               <p class="lp-section-sub">
-                Explore other active platforms created by SignBridge across digital identity, daily utilities, and operations.
+                Explore other active platforms created by Zenithway Solutions across digital identity, daily utilities, and operations.
               </p>
             </div>
             <div class="lp-product-grid">
@@ -1002,10 +1002,10 @@
                 <div>
                   <div class="lp-product-card-top">
                     <span class="lp-product-category">Agri-Tech Platform</span>
-                    <span class="lp-product-tag">SignBridge</span>
+                    <span class="lp-product-tag">Zenithway Solutions</span>
                   </div>
                   <h3 class="lp-product-name">FarmCargo</h3>
-                  <p class="lp-product-desc">Agricultural procurement intelligence platform built within the SignBridge ecosystem.</p>
+                  <p class="lp-product-desc">Agricultural procurement intelligence platform built within the Zenithway Solutions ecosystem.</p>
                 </div>
                 <a class="lp-product-link" href="https://signbridge.click" target="_blank" rel="noopener noreferrer">signbridge.click</a>
               </article>
@@ -1016,7 +1016,7 @@
                     <span class="lp-product-category">Engineering Studio</span>
                     <span class="lp-product-tag">AI · Cloud · IoT</span>
                   </div>
-                  <h3 class="lp-product-name">SignBridge Studio</h3>
+                  <h3 class="lp-product-name">Zenithway Solutions Studio</h3>
                   <p class="lp-product-desc">Custom web software, AI automation workflows, cloud infrastructure, and embedded IoT systems designed from concept to production.</p>
                 </div>
                 <a class="lp-product-link" href="https://signbridge.click" target="_blank" rel="noopener noreferrer">signbridge.click</a>
@@ -1030,7 +1030,7 @@
             <div class="lp-contact-grid">
               <div data-reveal>
                 <p class="lp-kicker lp-kicker-light">Contact</p>
-                <h2 class="lp-contact-title">Get in touch with SignBridge.</h2>
+                <h2 class="lp-contact-title">Get in touch with Zenithway Solutions.</h2>
                 <p class="lp-contact-sub">
                   For classroom onboarding, SignTap NFC card orders, ToolSaga feedback, or custom software projects, reach out directly.
                 </p>
@@ -1059,7 +1059,7 @@
               </div>
             </div>
             <div class="lp-footer-bottom">
-              <span>© 2026 SignBridge · LostPoll</span>
+              <span>© 2026 Zenithway Solutions · LostPoll</span>
               <span>
                 <a href="https://signbridge.click" target="_blank" rel="noopener noreferrer">signbridge.click</a>
                 ·
@@ -1205,7 +1205,7 @@
             <span class="lp-mark lp-mark-sm" aria-hidden="true"><i></i><i></i></span>
             <div>
               <div class="brand-title">LostPoll</div>
-              <div class="brand-cls-tag">${esc(state.user.classroomName || 'AIML 2025-2029')} · by SignBridge</div>
+              <div class="brand-cls-tag">${esc(state.user.classroomName || 'AIML 2025-2029')} · by Zenithway Solutions</div>
             </div>
           </div>
           <div class="topbar-user">
@@ -1229,7 +1229,7 @@
 
       <main class="main-content">
         ${bodyHtml}
-        <footer class="product-footer">LostPoll by SignBridge · <a href="https://signbridge.click" target="_blank" rel="noopener noreferrer">signbridge.click</a> · <a href="https://nfc.signbridge.click" target="_blank" rel="noopener noreferrer">SignTap</a> · <a href="https://toolsaga.in" target="_blank" rel="noopener noreferrer">ToolSaga</a></footer>
+        <footer class="product-footer">LostPoll by Zenithway Solutions · <a href="https://signbridge.click" target="_blank" rel="noopener noreferrer">signbridge.click</a> · <a href="https://nfc.signbridge.click" target="_blank" rel="noopener noreferrer">SignTap</a> · <a href="https://toolsaga.in" target="_blank" rel="noopener noreferrer">ToolSaga</a></footer>
       </main>
 
       <nav class="bottom-nav" aria-label="Mobile navigation">
