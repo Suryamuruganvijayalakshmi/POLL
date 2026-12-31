@@ -2167,7 +2167,7 @@
             <div class="list-row-main">
               <div class="list-row-name">
                 ${esc(s.name)}
-                ${s.role === 'admin' ? '<span class="badge badge-primary">Admin</span>' : ''}
+                ${s.isSuperAdmin ? '<span class="badge badge-warning">Super Admin</span>' : s.role === 'admin' ? '<span class="badge badge-primary">Admin</span>' : ''}
                 ${!s.inRoster ? '<span class="badge badge-neutral">Not in roster</span>' : ''}
                 ${!s.active ? '<span class="badge badge-danger">Inactive</span>' : ''}
               </div>
@@ -2177,14 +2177,14 @@
               </div>
             </div>
             <div class="action-row-sm">
-              ${s.id !== state.user.id ? `
+              ${s.id !== state.user.id && !s.isSuperAdmin ? `
                 <button type="button" class="btn ${s.role === 'admin' ? 'btn-secondary' : 'btn-admin-promote'} btn-sm" data-toggle-role="${esc(s.id)}" data-next-role="${s.role === 'admin' ? 'student' : 'admin'}">
                   ${s.role === 'admin' ? 'Remove Admin' : 'Make Admin'}
                 </button>
               ` : ''}
-              <button type="button" class="btn btn-soft btn-sm" data-reset-pw="${esc(s.id)}" title="Reset password (prompts change on next login)">${ICONS.reset} Reset PW</button>
-              <button type="button" class="btn btn-secondary btn-sm" data-edit-student="${esc(s.id)}">${ICONS.edit} Edit</button>
-              ${s.id !== state.user.id ? `<button type="button" class="btn btn-danger-ghost btn-sm" data-delete-student="${esc(s.id)}" aria-label="Remove account">${ICONS.trash}</button>` : ''}
+              ${!s.isSuperAdmin || state.user.isSuperAdmin ? `<button type="button" class="btn btn-soft btn-sm" data-reset-pw="${esc(s.id)}" title="Reset password (prompts change on next login)">${ICONS.reset} Reset PW</button>` : ''}
+              ${!s.isSuperAdmin || state.user.isSuperAdmin ? `<button type="button" class="btn btn-secondary btn-sm" data-edit-student="${esc(s.id)}">${ICONS.edit} Edit</button>` : ''}
+              ${s.id !== state.user.id && !s.isSuperAdmin ? `<button type="button" class="btn btn-danger-ghost btn-sm" data-delete-student="${esc(s.id)}" aria-label="Remove account">${ICONS.trash}</button>` : ''}
             </div>
           </div>
         `).join('')}

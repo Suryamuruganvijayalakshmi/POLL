@@ -1313,12 +1313,15 @@ export async function onRequest(context) {
         const rows = await sb(env, `${T.students}?id=eq.${encodeURIComponent(id)}&limit=1`);
         if (!Array.isArray(rows) || rows.length === 0) return json({ error: 'Account not found.' }, 404);
         const target = rows[0];
+        if (target.is_super_admin && !user.is_super_admin) {
+          return json({ error: 'Only the Super Admin (SURYA V M / BAM057) can modify the Super Admin account.' }, 403);
+        }
 
         const body = await readJson(request);
         const regNo = body.regNo !== undefined ? normalizeRegNo(String(body.regNo)) : target.reg_no;
         const name = body.name !== undefined ? String(body.name).trim().toUpperCase() : target.name;
-        const role = body.role !== undefined ? (body.role === 'admin' ? 'admin' : 'student') : target.role;
-        const active = body.active !== undefined ? Boolean(body.active) : target.active;
+        const role = target.is_super_admin ? 'admin' : (body.role !== undefined ? (body.role === 'admin' ? 'admin' : 'student') : target.role);
+        const active = target.is_super_admin ? true : (body.active !== undefined ? Boolean(body.active) : target.active);
         const inRoster = body.inRoster !== undefined ? Boolean(body.inRoster) : target.in_roster;
 
         if (regNo.length < 3 || name.length < 2) return json({ error: 'Please enter a valid Register Number and Name.' }, 400);
@@ -1360,6 +1363,9 @@ export async function onRequest(context) {
         const rows = await sb(env, `${T.students}?id=eq.${encodeURIComponent(id)}&limit=1`);
         if (!Array.isArray(rows) || rows.length === 0) return json({ error: 'Account not found.' }, 404);
         const target = rows[0];
+        if (target.is_super_admin) {
+          return json({ error: 'Super Admin access (SURYA V M / BAM057) cannot be removed.' }, 403);
+        }
         const body = await readJson(request);
         const nextRole = body.role === 'admin' ? 'admin' : 'student';
 
@@ -1390,6 +1396,9 @@ export async function onRequest(context) {
         const id = decodeURIComponent(resetMatch[1]);
         const rows = await sb(env, `${T.students}?id=eq.${encodeURIComponent(id)}&limit=1`);
         if (!Array.isArray(rows) || rows.length === 0) return json({ error: 'Account not found.' }, 404);
+        if (rows[0].is_super_admin && !user.is_super_admin) {
+          return json({ error: 'Only the Super Admin (SURYA V M / BAM057) can reset the Super Admin password.' }, 403);
+        }
         await sb(env, `${T.students}?id=eq.${encodeURIComponent(id)}`, {
           method: 'PATCH',
           body: { password_hash: null, must_change_password: true, updated_at: new Date().toISOString() }
@@ -1403,6 +1412,9 @@ export async function onRequest(context) {
         if (id === user.id) return json({ error: 'You cannot delete your own account while signed in.' }, 409);
         const rows = await sb(env, `${T.students}?id=eq.${encodeURIComponent(id)}&limit=1`);
         if (!Array.isArray(rows) || rows.length === 0) return json({ error: 'Account not found.' }, 404);
+        if (rows[0].is_super_admin) {
+          return json({ error: 'The Super Admin account (SURYA V M / BAM057) cannot be deleted.' }, 403);
+        }
         if (rows[0].role === 'admin' && rows[0].active) {
           const otherAdmins = await sb(env, `${T.students}?role=eq.admin&active=eq.true&id=neq.${encodeURIComponent(id)}&select=id`);
           if (!Array.isArray(otherAdmins) || otherAdmins.length === 0) {

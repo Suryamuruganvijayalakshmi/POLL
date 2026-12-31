@@ -13,6 +13,8 @@ create extension if not exists pgcrypto;
 -- 1. DROP PREVIOUS TABLES & FUNCTIONS (clean rebuild)
 -- ----------------------------------------------------------------------------
 
+drop function if exists public.approve_classroom(text, text);
+drop function if exists public.register_classroom(text, text, text, text, text);
 drop function if exists public.submit_classroom_poll_response(text, text, text, text[]);
 drop function if exists public.provision_classroom_tables(text);
 
@@ -290,7 +292,128 @@ end;
 $$;
 
 -- ----------------------------------------------------------------------------
--- 5. SEED PRIMARY CLASSROOM: "AIML 2025-2029" WITH ITS OWN SEPARATE TABLES
+-- 5. FUNCTIONS: REGISTER & APPROVE NEW CLASSROOMS (Super Admin SURYA V M ONLY)
+-- ----------------------------------------------------------------------------
+
+create function public.register_classroom(
+  p_name text,
+  p_section text,
+  p_admin_name text,
+  p_admin_reg_no text,
+  p_password_hash text
+)
+returns jsonb
+language plpgsql
+as $$
+declare
+  v_reg text := upper(regexp_replace(coalesce(p_admin_reg_no, ''), '\s+', '', 'g'));
+  v_name text := btrim(coalesce(p_name, ''));
+  v_section text := upper(btrim(coalesce(p_section, '')));
+  v_admin_name text := upper(btrim(coalesce(p_admin_name, '')));
+  v_cls_id text := 'cls_' || substr(replace(gen_random_uuid()::text, '-', ''), 1, 10);
+  v_base text;
+  v_prefix text;
+  v_code text;
+  v_token text;
+begin
+  if length(v_name) < 3 then
+    return jsonb_build_object('ok', false, 'error', 'Classroom name must be at least 3 characters.');
+  end if;
+  if length(v_admin_name) < 2 or length(v_reg) < 3 then
+    return jsonb_build_object('ok', false, 'error', 'Admin name and login ID are required.');
+  end if;
+  if exists (select 1 from public.auth_directory where login_id = v_reg) then
+    return jsonb_build_object('ok', false, 'error', format('Login ID "%s" is already registered.', v_reg));
+  end if;
+
+  v_base := trim(both '_' from regexp_replace(lower(v_name || '_' || v_section), '[^a-z0-9]+', '_', 'g'));
+  if v_base !~ '^[a-z]' then v_base := 'c_' || v_base; end if;
+  v_prefix := left(v_base, 26) || '_' || substr(replace(gen_random_uuid()::text, '-', ''), 1, 4);
+  v_code := upper(left(regexp_replace(v_name || '-' || v_section, '[^a-zA-Z0-9]+', '-', 'g'), 26)) || '-' || upper(right(v_cls_id, 4));
+  v_token := upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 8));
+
+  insert into public.classrooms (
+    id, name, section, code, join_token, table_prefix, status,
+    requested_by_name, requested_by_reg_no, pending_admin_password_hash
+  ) values (
+    v_cls_id, v_name, v_section, v_code, v_token, v_prefix, 'pending',
+    v_admin_name, v_reg, p_password_hash
+  );
+
+  return jsonb_build_object(
+    'ok', true,
+    'classroom_id', v_cls_id,
+    'status', 'pending',
+    'table_prefix', v_prefix,
+    'join_token', v_token
+  );
+end;
+$$;
+
+create function public.approve_classroom(
+  p_classroom_id text,
+  p_approver_reg_no text
+)
+returns jsonb
+language plpgsql
+as $$
+declare
+  v_approver_is_super boolean := false;
+  v_cls record;
+  v_admin_id text;
+begin
+  -- Verify approver is Super Admin (SURYA V M / 927625BAM057 / BAM057)
+  select s.is_super_admin
+    into v_approver_is_super
+  from public.auth_directory d
+  join public.aiml_2025_2029_students s on s.id = d.user_id
+  where d.login_id = upper(btrim(coalesce(p_approver_reg_no, '')))
+    and d.classroom_id = 'cls_aiml_2025_2029'
+    and s.active = true
+  limit 1;
+
+  if not coalesce(v_approver_is_super, false) then
+    return jsonb_build_object('ok', false, 'error', 'Only Super Admin SURYA V M (BAM057) can approve new classrooms.');
+  end if;
+
+  select * into v_cls from public.classrooms where id = p_classroom_id for update;
+  if v_cls.id is null then
+    return jsonb_build_object('ok', false, 'error', 'Classroom not found.');
+  end if;
+
+  perform public.provision_classroom_tables(v_cls.table_prefix);
+
+  if not exists (select 1 from public.auth_directory where login_id = v_cls.requested_by_reg_no) then
+    v_admin_id := 'usr_' || substr(replace(gen_random_uuid()::text, '-', ''), 1, 10);
+    execute format(
+      'insert into public.%I (id, reg_no, aliases, name, role, is_super_admin, in_roster, active, password_hash, must_change_password) values ($1, $2, $3, $4, ''admin'', false, false, true, $5, $6)',
+      v_cls.table_prefix || '_students'
+    ) using v_admin_id, v_cls.requested_by_reg_no, '{}'::text[], v_cls.requested_by_name, v_cls.pending_admin_password_hash, (v_cls.pending_admin_password_hash is null);
+
+    insert into public.auth_directory (login_id, classroom_id, user_id)
+    values (v_cls.requested_by_reg_no, v_cls.id, v_admin_id);
+  end if;
+
+  update public.classrooms
+     set status = 'approved',
+         pending_admin_password_hash = null,
+         approved_by = upper(btrim(p_approver_reg_no)),
+         approved_at = now(),
+         updated_at = now()
+   where id = p_classroom_id;
+
+  return jsonb_build_object(
+    'ok', true,
+    'classroom_id', v_cls.id,
+    'status', 'approved',
+    'table_prefix', v_cls.table_prefix,
+    'join_token', v_cls.join_token
+  );
+end;
+$$;
+
+-- ----------------------------------------------------------------------------
+-- 6. SEED PRIMARY CLASSROOM: "AIML 2025-2029" WITH ITS OWN SEPARATE TABLES
 -- ----------------------------------------------------------------------------
 
 insert into public.classrooms (id, name, section, code, join_token, table_prefix, status, requested_by_name, requested_by_reg_no, approved_by, approved_at)
