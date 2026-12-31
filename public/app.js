@@ -752,50 +752,113 @@
   }
 
   let heroCounterTimer = null;
+  let heroReelTimer = null;
 
   function initHeroMotionCounter() {
-    if (heroCounterTimer) {
-      clearInterval(heroCounterTimer);
-      heroCounterTimer = null;
-    }
+    if (heroCounterTimer) { clearInterval(heroCounterTimer); heroCounterTimer = null; }
+    if (heroReelTimer) { clearInterval(heroReelTimer); heroReelTimer = null; }
+
+    const stage = document.getElementById('lp-mg-stage');
+    const card = document.getElementById('lp-mg-card');
     const pctEl = document.getElementById('lp-mg-pct');
     const countEl = document.getElementById('lp-mg-count');
-    if (!pctEl || !countEl) return;
+    if (!stage) return;
 
+    const tabs = Array.from(stage.querySelectorAll('[data-mg-tab]'));
+    const panels = Array.from(stage.querySelectorAll('[data-mg-panel]'));
     const prefersReduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let activeIdx = 0;
+    let act0Started = Date.now();
+
+    const setAct = (idx) => {
+      activeIdx = idx;
+      if (idx === 0) act0Started = Date.now();
+      tabs.forEach((t, i) => {
+        const on = i === idx;
+        t.classList.toggle('is-active', on);
+        t.setAttribute('aria-selected', on ? 'true' : 'false');
+      });
+      panels.forEach((p, i) => {
+        const on = i === idx;
+        p.classList.toggle('is-active', on);
+        p.setAttribute('aria-hidden', on ? 'false' : 'true');
+        if (on) {
+          // Force crisp restart of CSS animations inside the activated act
+          void p.offsetWidth;
+        }
+      });
+    };
+
+    tabs.forEach((t) => {
+      t.addEventListener('click', () => {
+        const next = Number(t.dataset.mgTab) || 0;
+        setAct(next);
+        if (heroReelTimer) {
+          clearInterval(heroReelTimer);
+          heroReelTimer = setInterval(() => {
+            if (!document.body.contains(stage)) { clearInterval(heroReelTimer); heroReelTimer = null; return; }
+            setAct((activeIdx + 1) % panels.length);
+          }, 5200);
+        }
+      });
+    });
+
     if (prefersReduced) {
-      pctEl.textContent = '100%';
-      countEl.textContent = '62 / 62';
+      if (pctEl) pctEl.textContent = '100%';
+      if (countEl) countEl.textContent = '62 / 62';
+      setAct(0);
       return;
     }
 
-    const cycleMs = 6400;
-    const total = 62;
-    const started = Date.now();
-    const tick = () => {
-      if (!document.body.contains(pctEl)) {
-        clearInterval(heroCounterTimer);
-        heroCounterTimer = null;
+    // Auto-cycle the 3-act motion reel smoothly
+    heroReelTimer = setInterval(() => {
+      if (!document.body.contains(stage)) {
+        clearInterval(heroReelTimer);
+        heroReelTimer = null;
         return;
       }
-      const t = ((Date.now() - started) % cycleMs) / cycleMs;
-      let progress;
-      if (t < 0.08) progress = 0;
-      else if (t < 0.56) {
-        const u = (t - 0.08) / 0.48;
-        progress = 1 - Math.pow(1 - u, 3);
-      } else if (t < 0.88) progress = 1;
-      else {
-        const u = (t - 0.88) / 0.12;
-        progress = Math.max(0, 1 - u);
-      }
-      const polled = Math.round(progress * total);
-      const pct = Math.round(progress * 100);
-      pctEl.textContent = `${pct}%`;
-      countEl.textContent = `${polled} / ${total}`;
-    };
-    tick();
-    heroCounterTimer = setInterval(tick, 70);
+      setAct((activeIdx + 1) % panels.length);
+    }, 5200);
+
+    // Subtle desktop perspective tilt on the hero motion stage
+    if (card && window.matchMedia && window.matchMedia('(pointer: fine)').matches) {
+      stage.addEventListener('pointermove', (e) => {
+        const r = stage.getBoundingClientRect();
+        const nx = (e.clientX - r.left) / r.width - 0.5;
+        const ny = (e.clientY - r.top) / r.height - 0.5;
+        card.style.transform = `perspective(1100px) rotateX(${(-ny * 4.5).toFixed(2)}deg) rotateY(${(nx * 5.5).toFixed(2)}deg)`;
+      });
+      stage.addEventListener('pointerleave', () => {
+        card.style.transform = '';
+      });
+    }
+
+    // Live ticking counter synced to Act 1 (0 -> 62 / 62)
+    if (pctEl && countEl) {
+      const cycleMs = 5200;
+      const total = 62;
+      const tick = () => {
+        if (!document.body.contains(pctEl)) {
+          clearInterval(heroCounterTimer);
+          heroCounterTimer = null;
+          return;
+        }
+        if (activeIdx !== 0) return;
+        const t = Math.min(1, (Date.now() - act0Started) / cycleMs);
+        let progress;
+        if (t < 0.08) progress = 0;
+        else if (t < 0.62) {
+          const u = (t - 0.08) / 0.54;
+          progress = 1 - Math.pow(1 - u, 3);
+        } else {
+          progress = 1;
+        }
+        pctEl.textContent = `${Math.round(progress * 100)}%`;
+        countEl.textContent = `${Math.round(progress * total)} / ${total}`;
+      };
+      tick();
+      heroCounterTimer = setInterval(tick, 65);
+    }
   }
 
   let revealObserver = null;
@@ -866,6 +929,11 @@
         </header>
 
         <section class="lp-hero" id="top">
+          <div class="lp-hero-grid-bg" aria-hidden="true">
+            <span class="lp-beam lp-beam-h1"></span>
+            <span class="lp-beam lp-beam-h2"></span>
+            <span class="lp-beam lp-beam-v1"></span>
+          </div>
           <div class="lp-hero-grid">
             <div class="lp-hero-left">
               <p class="lp-eyebrow-text">
@@ -899,54 +967,126 @@
                 </button>
               </div>
 
-              <!-- Live Motion Graphic Demo Stage (pure CSS + SVG, zero background clutter) -->
-              <div class="lp-mg-stage" aria-hidden="true">
-                <div class="lp-mg-card">
-                  <div class="lp-mg-head">
-                    <div class="lp-mg-title-wrap">
-                      <span class="lp-mg-live"><i class="lp-mg-dot"></i>LIVE</span>
-                      <span class="lp-mg-title">Lab Viva Slot Sign-up</span>
+              <!-- Interactive 3-Act Motion Graphics Showcase -->
+              <div class="lp-mg-stage" id="lp-mg-stage">
+                <div class="lp-mg-tabs" role="tablist" aria-label="Product preview scenes">
+                  <button type="button" class="lp-mg-tab is-active" data-mg-tab="0" role="tab" aria-selected="true">
+                    <span>Live Poll</span>
+                    <i class="lp-mg-tab-prog" aria-hidden="true"></i>
+                  </button>
+                  <button type="button" class="lp-mg-tab" data-mg-tab="1" role="tab" aria-selected="false">
+                    <span>Polled / Missing</span>
+                    <i class="lp-mg-tab-prog" aria-hidden="true"></i>
+                  </button>
+                  <button type="button" class="lp-mg-tab" data-mg-tab="2" role="tab" aria-selected="false">
+                    <span>Invite &amp; PDF</span>
+                    <i class="lp-mg-tab-prog" aria-hidden="true"></i>
+                  </button>
+                </div>
+
+                <div class="lp-mg-card" id="lp-mg-card">
+                  <!-- Act 1: Live Poll -->
+                  <div class="lp-mg-panel is-active" data-mg-panel="0" aria-hidden="false">
+                    <div class="lp-mg-head">
+                      <div class="lp-mg-title-wrap">
+                        <span class="lp-mg-live"><i class="lp-mg-dot"></i>LIVE</span>
+                        <span class="lp-mg-title">Lab Viva Slot Sign-up</span>
+                      </div>
+                      <span class="lp-mg-count" id="lp-mg-count">62 / 62</span>
                     </div>
-                    <span class="lp-mg-count" id="lp-mg-count">62 / 62</span>
+
+                    <div class="lp-mg-body">
+                      <div class="lp-mg-donut-box">
+                        <svg class="lp-mg-donut" viewBox="0 0 84 84">
+                          <circle class="lp-mg-donut-bg" cx="42" cy="42" r="34" />
+                          <circle class="lp-mg-donut-fg" cx="42" cy="42" r="34" />
+                        </svg>
+                        <div class="lp-mg-donut-val" id="lp-mg-pct">100%</div>
+                      </div>
+
+                      <div class="lp-mg-bars">
+                        <div class="lp-mg-bar-row">
+                          <div class="lp-mg-bar-meta"><span>Slot A · 9:00 AM</span><span>24</span></div>
+                          <div class="lp-mg-track"><i class="lp-mg-fill lp-mg-fill-1"></i></div>
+                        </div>
+                        <div class="lp-mg-bar-row">
+                          <div class="lp-mg-bar-meta"><span>Slot B · 11:00 AM</span><span>21</span></div>
+                          <div class="lp-mg-track"><i class="lp-mg-fill lp-mg-fill-2"></i></div>
+                        </div>
+                        <div class="lp-mg-bar-row">
+                          <div class="lp-mg-bar-meta"><span>Slot C · 2:00 PM</span><span>17</span></div>
+                          <div class="lp-mg-track"><i class="lp-mg-fill lp-mg-fill-3"></i></div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="lp-mg-feed">
+                      <span class="lp-mg-toast lp-mg-toast-1"><i class="lp-mg-check">✓</i><strong>ABINIVESH D</strong><span>Response recorded</span></span>
+                      <span class="lp-mg-toast lp-mg-toast-2"><i class="lp-mg-check">✓</i><strong>LAKSHITHA M R</strong><span>Response recorded</span></span>
+                      <span class="lp-mg-toast lp-mg-toast-3"><i class="lp-mg-check">✓</i><strong>SHAHUL HAMEED</strong><span>Response recorded</span></span>
+                    </div>
                   </div>
 
-                  <div class="lp-mg-body">
-                    <div class="lp-mg-donut-box">
-                      <svg class="lp-mg-donut" viewBox="0 0 84 84">
-                        <circle class="lp-mg-donut-bg" cx="42" cy="42" r="34" />
-                        <circle class="lp-mg-donut-fg" cx="42" cy="42" r="34" />
-                      </svg>
-                      <div class="lp-mg-donut-val" id="lp-mg-pct">100%</div>
+                  <!-- Act 2: Polled vs Unpolled Live Split -->
+                  <div class="lp-mg-panel" data-mg-panel="1" aria-hidden="true">
+                    <div class="lp-mg-head">
+                      <div class="lp-mg-title-wrap">
+                        <span class="lp-mg-live"><i class="lp-mg-dot"></i>SYNCED</span>
+                        <span class="lp-mg-title">Attendance Split</span>
+                      </div>
+                      <span class="lp-mg-pill-ok">All accounted</span>
                     </div>
 
-                    <div class="lp-mg-bars">
-                      <div class="lp-mg-bar-row">
-                        <div class="lp-mg-bar-meta"><span>Slot A · 9:00 AM</span><span>24</span></div>
-                        <div class="lp-mg-track"><i class="lp-mg-fill lp-mg-fill-1"></i></div>
+                    <div class="lp-mg-split">
+                      <div class="lp-mg-col lp-mg-col-ok">
+                        <div class="lp-mg-col-head"><span>Polled</span><strong>60</strong></div>
+                        <div class="lp-mg-row lp-mg-row-in-1"><span>ABINIVESH D</span><i class="lp-mg-check">✓</i></div>
+                        <div class="lp-mg-row lp-mg-row-in-2"><span>GOPIKA M</span><i class="lp-mg-check">✓</i></div>
+                        <div class="lp-mg-row lp-mg-row-in-3"><span>PRANAV S</span><i class="lp-mg-check">✓</i></div>
                       </div>
-                      <div class="lp-mg-bar-row">
-                        <div class="lp-mg-bar-meta"><span>Slot B · 11:00 AM</span><span>21</span></div>
-                        <div class="lp-mg-track"><i class="lp-mg-fill lp-mg-fill-2"></i></div>
-                      </div>
-                      <div class="lp-mg-bar-row">
-                        <div class="lp-mg-bar-meta"><span>Slot C · 2:00 PM</span><span>17</span></div>
-                        <div class="lp-mg-track"><i class="lp-mg-fill lp-mg-fill-3"></i></div>
+                      <div class="lp-mg-col lp-mg-col-miss">
+                        <div class="lp-mg-col-head"><span>Unpolled</span><strong>2</strong></div>
+                        <div class="lp-mg-row lp-mg-row-out-1"><span>927625BAM034</span><span class="lp-mg-pend">•</span></div>
+                        <div class="lp-mg-row lp-mg-row-out-2"><span>927625BAM049</span><span class="lp-mg-pend">•</span></div>
+                        <div class="lp-mg-row lp-mg-row-done"><span>0 missing · Ready!</span></div>
                       </div>
                     </div>
                   </div>
 
-                  <div class="lp-mg-feed">
-                    <span class="lp-mg-toast lp-mg-toast-1"><i class="lp-mg-check">✓</i><strong>ABINIVESH D</strong><span>Response recorded</span></span>
-                    <span class="lp-mg-toast lp-mg-toast-2"><i class="lp-mg-check">✓</i><strong>LAKSHITHA M R</strong><span>Response recorded</span></span>
-                    <span class="lp-mg-toast lp-mg-toast-3"><i class="lp-mg-check">✓</i><strong>SHAHUL HAMEED</strong><span>Response recorded</span></span>
+                  <!-- Act 3: Student Invite Link + Vector PDF Preview -->
+                  <div class="lp-mg-panel" data-mg-panel="2" aria-hidden="true">
+                    <div class="lp-mg-head">
+                      <div class="lp-mg-title-wrap">
+                        <span class="lp-mg-live lp-mg-live-blue">SHARE</span>
+                        <span class="lp-mg-title">Invite &amp; PDF Report</span>
+                      </div>
+                      <span class="lp-mg-copied">Copied ✓</span>
+                    </div>
+
+                    <div class="lp-mg-invite">
+                      <span class="lp-mg-url">lostpoll/?join=AIML2025</span>
+                      <span class="lp-mg-copy-pill">Copy</span>
+                    </div>
+
+                    <div class="lp-mg-pdf-sheet">
+                      <div class="lp-mg-pdf-top">
+                        <span class="lp-mg-pdf-badge">A4 PDF</span>
+                        <span class="lp-mg-pdf-heading">AIML 2025-2029 Report</span>
+                      </div>
+                      <div class="lp-mg-pdf-lines">
+                        <i class="lp-mg-line lp-mg-line-1"></i>
+                        <i class="lp-mg-line lp-mg-line-2"></i>
+                        <i class="lp-mg-line lp-mg-line-3"></i>
+                      </div>
+                    </div>
                   </div>
                 </div>
 
-                <div class="lp-mg-chip lp-mg-chip-pdf">
+                <div class="lp-mg-chip lp-mg-chip-pdf" aria-hidden="true">
                   <span class="lp-mg-chip-icon">PDF</span>
                   <span>Report ready</span>
                 </div>
-                <div class="lp-mg-chip lp-mg-chip-iso">
+                <div class="lp-mg-chip lp-mg-chip-iso" aria-hidden="true">
                   <span class="lp-mg-chip-dot"></span>
                   <span>4 isolated tables</span>
                 </div>
