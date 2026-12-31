@@ -2325,32 +2325,32 @@ html[data-theme="dark"] .live-badge {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  gap: 3px;
   width: 34px;
-  height: 24px;
-  border-radius: 7px;
-  background: #0f172a;
+  height: 25px;
+  border-radius: 8px;
+  background: #0b1220;
   flex-shrink: 0;
 }
 
 .lp-mark i {
   display: block;
-  width: 4px;
-  height: 9px;
-  border-radius: 2px;
+  width: 5px;
+  height: 10px;
+  border-radius: 999px;
   background: #ffffff;
 }
 
 .lp-mark-sm {
-  width: 28px;
-  height: 20px;
-  border-radius: 6px;
-  gap: 3px;
+  width: 30px;
+  height: 22px;
+  border-radius: 7px;
+  gap: 2.5px;
 }
 
 .lp-mark-sm i {
-  width: 3px;
-  height: 7px;
+  width: 4.5px;
+  height: 9px;
 }
 
 html[data-theme="dark"] .lp-mark {
@@ -2358,7 +2358,7 @@ html[data-theme="dark"] .lp-mark {
 }
 
 html[data-theme="dark"] .lp-mark i {
-  background: #0f172a;
+  background: #0b1220;
 }
 
 .lp-landing {
@@ -3433,12 +3433,12 @@ html[data-theme="dark"] .lp-product-card:hover {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
-  width: 60px;
-  height: 42px;
-  border-radius: 12px;
-  background: #0f172a;
-  box-shadow: 0 10px 26px -10px rgba(15, 23, 42, 0.28);
+  gap: 6px;
+  width: 68px;
+  height: 50px;
+  border-radius: 16px;
+  background: #0b1220;
+  box-shadow: 0 10px 26px -10px rgba(11, 18, 32, 0.3);
   margin-bottom: 18px;
 }
 
@@ -3449,9 +3449,9 @@ html[data-theme="dark"] .lp-loader-mark {
 
 .lp-loader-mark i {
   display: block;
-  width: 6px;
-  height: 15px;
-  border-radius: 3px;
+  width: 10px;
+  height: 20px;
+  border-radius: 999px;
   background: #ffffff;
   transform-origin: center;
   animation: lpLoaderBlink 2.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
@@ -3462,7 +3462,7 @@ html[data-theme="dark"] .lp-loader-mark {
 }
 
 html[data-theme="dark"] .lp-loader-mark i {
-  background: #0f172a;
+  background: #0b1220;
 }
 
 .lp-loader-brand {
