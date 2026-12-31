@@ -965,99 +965,38 @@
             </div>
           </div>
 
-          <!-- Angled Floating Device Showcase fanning across bottom edge (FURNS flat-lay inspired) -->
-          <div class="lp-showcase-strip" id="lp-mg-stage" aria-hidden="true">
-            <!-- Device 1: Far-left Tablet (Live Bar Results) -->
-            <div class="lp-dev lp-dev-tablet-left">
-              <div class="lp-dev-bezel">
-                <div class="lp-dev-screen">
-                  <div class="lp-ui-top">
-                    <span class="lp-ui-brand"><i class="lp-ui-dot"></i>LostPoll</span>
-                    <span class="lp-ui-tag">OPEN</span>
-                  </div>
-                  <div class="lp-ui-heading">Lab Viva Slot Sign-up</div>
-                  <div class="lp-ui-bar-row"><span>Slot A</span><span class="lp-ui-track"><i class="lp-ui-fill lp-uf-1"></i></span></div>
-                  <div class="lp-ui-bar-row"><span>Slot B</span><span class="lp-ui-track"><i class="lp-ui-fill lp-uf-2"></i></span></div>
-                  <div class="lp-ui-bar-row"><span>Slot C</span><span class="lp-ui-track"><i class="lp-ui-fill lp-uf-3"></i></span></div>
-                </div>
-              </div>
-            </div>
+          <!-- Photorealistic 3D Studio Device Showcase (Light + Dark seamless renders) -->
+          <div class="lp-3d-stage" id="lp-mg-stage">
+            <img
+              class="lp-3d-img lp-3d-img-light"
+              src="/media/hero-3d-light.png"
+              alt="LostPoll real-time classroom polling dashboard shown on a silver laptop, two tablets, two smartphones, and stylus"
+              width="1408"
+              height="768"
+              decoding="async"
+              fetchpriority="high"
+            />
+            <img
+              class="lp-3d-img lp-3d-img-dark"
+              src="/media/hero-3d-dark.jpg"
+              alt="LostPoll dark mode classroom polling dashboard shown on a space-black laptop, two tablets, two smartphones, and stylus"
+              width="1408"
+              height="768"
+              decoding="async"
+            />
 
-            <!-- Device 2: Mid-left Phone (Student Vote Recorded) -->
-            <div class="lp-dev lp-dev-phone-left">
-              <div class="lp-dev-bezel lp-dev-phone-bezel">
-                <div class="lp-dev-notch"></div>
-                <div class="lp-dev-screen">
-                  <div class="lp-ui-top"><span class="lp-ui-brand">LostPoll</span></div>
-                  <div class="lp-ui-ok-badge">✓ Recorded</div>
-                  <div class="lp-ui-heading">Your vote</div>
-                  <div class="lp-ui-opt lp-ui-opt-on">Slot A · 9 AM</div>
-                  <div class="lp-ui-opt">Slot B · 11 AM</div>
-                </div>
-              </div>
+            <div class="lp-3d-float lp-3d-float-live" aria-hidden="true">
+              <span class="lp-ui-dot"></span>
+              <strong id="lp-mg-count">62 / 62</strong>
+              <span>Polled live</span>
             </div>
-
-            <!-- Device 3: Center Tablet (Polled vs Unpolled Attendance Split) -->
-            <div class="lp-dev lp-dev-tablet-center">
-              <div class="lp-dev-bezel">
-                <div class="lp-dev-screen">
-                  <div class="lp-ui-top">
-                    <span class="lp-ui-brand"><i class="lp-ui-dot"></i>AIML 2025-2029</span>
-                    <span class="lp-ui-count" id="lp-mg-count">62 / 62</span>
-                  </div>
-                  <div class="lp-ui-split">
-                    <div class="lp-ui-col lp-ui-col-g">
-                      <div class="lp-ui-col-t">Polled</div>
-                      <div class="lp-ui-row"><span>ABINIVESH D</span><b>✓</b></div>
-                      <div class="lp-ui-row"><span>LAKSHITHA M R</span><b>✓</b></div>
-                      <div class="lp-ui-row"><span>SHAHUL HAMEED</span><b>✓</b></div>
-                    </div>
-                    <div class="lp-ui-col lp-ui-col-b">
-                      <div class="lp-ui-col-t">Completion</div>
-                      <div class="lp-ui-donut-mini">
-                        <svg viewBox="0 0 64 64">
-                          <circle class="lp-ui-ring-bg" cx="32" cy="32" r="24" />
-                          <circle class="lp-ui-ring-fg" cx="32" cy="32" r="24" />
-                        </svg>
-                        <span id="lp-mg-pct">100%</span>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
+            <div class="lp-3d-float lp-3d-float-pct" aria-hidden="true">
+              <span class="lp-3d-pill-pct" id="lp-mg-pct">100%</span>
+              <span>Complete</span>
             </div>
-
-            <!-- Device 4: Mid-right Phone (Invite Link) -->
-            <div class="lp-dev lp-dev-phone-right">
-              <div class="lp-dev-bezel lp-dev-phone-bezel">
-                <div class="lp-dev-notch"></div>
-                <div class="lp-dev-screen">
-                  <div class="lp-ui-top"><span class="lp-ui-brand">Invite</span></div>
-                  <div class="lp-ui-heading">Student Link</div>
-                  <div class="lp-ui-linkbox">?join=AIML2025</div>
-                  <div class="lp-ui-cta-mini">Copy &amp; Share</div>
-                </div>
-              </div>
-            </div>
-
-            <!-- Device 5: Far-right Laptop (A4 PDF Report) -->
-            <div class="lp-dev lp-dev-laptop-right">
-              <div class="lp-dev-bezel">
-                <div class="lp-dev-screen">
-                  <div class="lp-ui-top">
-                    <span class="lp-ui-brand">PDF Export</span>
-                    <span class="lp-ui-pdf-pill">A4</span>
-                  </div>
-                  <div class="lp-ui-heading">Poll Summary Report</div>
-                  <div class="lp-ui-pdf-lines">
-                    <i class="lp-ui-pline lp-pl-1"></i>
-                    <i class="lp-ui-pline lp-pl-2"></i>
-                    <i class="lp-ui-pline lp-pl-3"></i>
-                    <i class="lp-ui-pline lp-pl-4"></i>
-                  </div>
-                </div>
-              </div>
-              <div class="lp-dev-laptop-base"></div>
+            <div class="lp-3d-float lp-3d-float-pdf" aria-hidden="true">
+              <span class="lp-ui-pdf-pill">PDF</span>
+              <span>A4 Report</span>
             </div>
           </div>
         </section>

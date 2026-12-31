@@ -1,7 +1,11 @@
 {
+  "id": "/",
   "name": "LostPoll — by Zenithway Solutions",
   "short_name": "LostPoll",
+  "lang": "en",
+  "dir": "ltr",
   "description": "Real-time classroom and team polling with isolated tables, live polled & unpolled lists, and PDF reports.",
+  "categories": ["education", "productivity", "utilities"],
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

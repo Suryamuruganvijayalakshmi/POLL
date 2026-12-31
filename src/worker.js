@@ -7,6 +7,9 @@ const SECURITY_HEADERS = {
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',
   'Referrer-Policy': 'no-referrer',
+  'Strict-Transport-Security': 'max-age=31536000; includeSubDomains; preload',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=()',
+  'X-DNS-Prefetch-Control': 'on',
   'Content-Security-Policy':
     "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self'; font-src 'self'; connect-src 'self'; manifest-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
 };
@@ -80,6 +83,21 @@ export default {
     for (const [k, v] of Object.entries(SECURITY_HEADERS)) {
       if (!headers.has(k)) headers.set(k, v);
     }
+
+    // Dynamically inject canonical & absolute og:url for index HTML responses
+    const ct = headers.get('Content-Type') || '';
+    if (ct.includes('text/html') && (url.pathname === '/' || url.pathname === '/index.html')) {
+      const html = await assetRes.text();
+      const canonicalTags = `  <link rel="canonical" href="${origin}/" />\n  <link rel="alternate" hreflang="en" href="${origin}/" />\n  <meta property="og:url" content="${origin}/" />\n</head>`;
+      const patched = html.replace('</head>', canonicalTags);
+      headers.delete('Content-Length');
+      return new Response(patched, {
+        status: assetRes.status,
+        statusText: assetRes.statusText,
+        headers
+      });
+    }
+
     return new Response(assetRes.body, {
       status: assetRes.status,
       statusText: assetRes.statusText,

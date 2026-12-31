@@ -38,6 +38,7 @@
 
   <link rel="preload" href="/originkit/hero-86/funnel-display-800.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="preload" href="/originkit/hero-86/geist-sans-400.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="/media/hero-3d-light.png" as="image" />
   <link rel="stylesheet" href="styles.css" />
 
   <script type="application/ld+json">
@@ -82,6 +83,35 @@
         "description": "See how LostPoll replaces group chat polls with live attendance tracking, student invite links, completion graphs, and PDF reports.",
         "thumbnailUrl": "/icon-512.png",
         "contentUrl": "/media/lostpoll-launch-film.mp4"
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "How do students sign in to LostPoll?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Students sign in using their Register Number as both ID and initial password, then set a personal password on first login. They can also self-register directly through their classroom invite link."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Is each classroom's data stored separately?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. Every approved classroom in LostPoll gets four separate physical PostgreSQL tables so one classroom can never read or overwrite another classroom's data."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Can admins export poll results as PDF or CSV?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. Admins can export CSV files, copy WhatsApp-ready summaries, and download A4 PDF reports containing completion donut charts, option bar graphs, and polled and unpolled student lists."
+            }
+          }
+        ]
       }
     ]
   }

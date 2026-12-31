@@ -5621,3 +5621,177 @@ html[data-theme="dark"] .lp-ci-green {
     gap: 12px;
   }
 }
+
+/* ==========================================================================
+ * Photorealistic 3D Hero Device Visual (Seamless Light & Dark Studio Renders)
+ * ========================================================================== */
+
+.lp-furns-hero {
+  background: #ffffff;
+  padding-top: 52px;
+}
+
+html[data-theme="dark"] .lp-furns-hero {
+  background: #0b0f17;
+}
+
+.lp-furns-center {
+  position: relative;
+  z-index: 5;
+  margin-bottom: -14%;
+}
+
+.lp-3d-stage {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  max-width: 1360px;
+  margin: 0 auto;
+  display: block;
+  overflow: hidden;
+  animation: lp3dRise 0.9s cubic-bezier(0.16, 1, 0.3, 1) 0.16s both;
+  transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes lp3dRise {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 32px, 0) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.lp-3d-img {
+  width: 100%;
+  height: auto;
+  display: block;
+  user-select: none;
+  pointer-events: none;
+}
+
+.lp-3d-img-light {
+  display: block;
+}
+
+.lp-3d-img-dark {
+  display: none;
+}
+
+html[data-theme="dark"] .lp-3d-img-light {
+  display: none;
+}
+
+html[data-theme="dark"] .lp-3d-img-dark {
+  display: block;
+}
+
+/* Crisp floating live status badges hovering gracefully over the 3D scene */
+.lp-3d-float {
+  position: absolute;
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 10px 26px -10px rgba(11, 18, 32, 0.22);
+  font-size: 12px;
+  font-weight: 600;
+  color: #334155;
+  pointer-events: none;
+}
+
+html[data-theme="dark"] .lp-3d-float {
+  background: #111827;
+  border-color: #334155;
+  color: #cbd5e1;
+  box-shadow: 0 14px 30px -10px rgba(0, 0, 0, 0.72);
+}
+
+.lp-3d-float strong {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-weight: 800;
+  color: #0b1220;
+}
+
+html[data-theme="dark"] .lp-3d-float strong {
+  color: #f8fafc;
+}
+
+.lp-3d-pill-pct {
+  font-family: "Funnel", "Geist", sans-serif;
+  font-weight: 800;
+  font-size: 12.5px;
+  color: #059669;
+}
+
+html[data-theme="dark"] .lp-3d-pill-pct {
+  color: #34d399;
+}
+
+.lp-3d-float-live {
+  left: 6%;
+  bottom: 44%;
+  animation: lpFloatA 4.8s ease-in-out infinite;
+}
+
+.lp-3d-float-pct {
+  left: 50%;
+  bottom: 46%;
+  transform: translateX(-50%);
+  animation: lpFloatC 5.2s ease-in-out infinite;
+}
+
+.lp-3d-float-pdf {
+  right: 7%;
+  bottom: 50%;
+  animation: lpFloatB 5s ease-in-out infinite;
+}
+
+@keyframes lpFloatC {
+  0%, 100% { transform: translate3d(-50%, 0, 0); }
+  50% { transform: translate3d(-50%, -6px, 0); }
+}
+
+@media (max-width: 1024px) {
+  .lp-furns-center {
+    margin-bottom: -8%;
+  }
+
+  .lp-3d-float-pct {
+    display: none;
+  }
+}
+
+@media (max-width: 760px) {
+  .lp-furns-hero {
+    min-height: auto;
+    padding: 34px 16px 0;
+  }
+
+  .lp-furns-center {
+    margin-bottom: 0;
+  }
+
+  .lp-3d-stage {
+    margin-top: -26%;
+  }
+
+  .lp-3d-float {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lp-3d-stage,
+  .lp-3d-float-live,
+  .lp-3d-float-pct,
+  .lp-3d-float-pdf {
+    animation: none !important;
+  }
+}
