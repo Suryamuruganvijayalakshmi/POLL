@@ -907,239 +907,220 @@
   function renderAuthScreen() {
     appEl.innerHTML = `
       <div class="lp-landing">
-        <header class="lp-nav">
+        <header class="lp-nav lp-nav-furns">
           <div class="lp-nav-inner">
             <a class="lp-nav-brand" href="#top" aria-label="LostPoll home">
               <span class="lp-mark lp-mark-sm" aria-hidden="true"><i></i><i></i></span>
               <span class="lp-nav-brand-text">LostPoll</span>
-              <span class="lp-nav-divider" aria-hidden="true"></span>
-              <span class="lp-nav-parent">Zenithway Solutions</span>
             </a>
-            <nav class="lp-nav-links" aria-label="Primary">
+            <nav class="lp-nav-links lp-nav-links-caps" aria-label="Primary">
+              <a href="#login">Sign in</a>
               <a href="#launch-film">Film</a>
-              <a href="#how-it-works">Capabilities</a>
+              <a href="#how-it-works">Features</a>
               <a href="#products">Products</a>
               <a href="#contact">Contact</a>
             </nav>
             <div class="lp-nav-end">
               ${themeToggleButtonHtml('auth-theme-btn')}
-              <a class="lp-nav-cta" href="#login">Sign in</a>
+              <button type="button" class="lp-nav-cta lp-nav-cta-caps" id="hero-create-cls-btn">Create classroom</button>
             </div>
           </div>
         </header>
 
-        <section class="lp-hero" id="top">
-          <div class="lp-hero-grid-bg" aria-hidden="true">
-            <span class="lp-beam lp-beam-h1"></span>
-            <span class="lp-beam lp-beam-h2"></span>
-            <span class="lp-beam lp-beam-v1"></span>
-          </div>
-          <div class="lp-hero-grid">
-            <div class="lp-hero-left">
-              <p class="lp-eyebrow-text">
-                <span class="lp-eyebrow-pulse" aria-hidden="true"></span>
-                A product by Zenithway Solutions
-              </p>
-              <h1 class="lp-hero-title">
-                <span class="lp-line-mask"><span>Classroom polls</span></span>
-                <span class="lp-line-mask"><span>with complete</span></span>
-                <span class="lp-line-mask lp-title-accent-row">
-                  <span class="lp-word-rotor" aria-live="off">
-                    <span class="lp-rotor-track">
-                      <span>clarity.</span>
-                      <span>attendance.</span>
-                      <span>control.</span>
-                      <span>clarity.</span>
-                    </span>
-                  </span>
-                  <i class="lp-accent-underline" aria-hidden="true"></i>
+        <section class="lp-furns-hero" id="top">
+          <div class="lp-furns-center">
+            <div class="lp-furns-brand">
+              <span class="lp-mark lp-mark-hero lp-mark-blink" aria-hidden="true"><i></i><i></i></span>
+              <span class="lp-furns-wordmark">LostPoll</span>
+            </div>
+
+            <h1 class="lp-furns-tagline">
+              <span>A Powerful</span>
+              <span class="lp-word-rotor lp-furns-rotor" aria-live="off">
+                <span class="lp-rotor-track">
+                  <span>Real-Time</span>
+                  <span>Isolated</span>
+                  <span>Paperless</span>
+                  <span>Real-Time</span>
                 </span>
-              </h1>
-              <p class="lp-hero-sub">
-                Separate polled and unpolled members automatically, keep every classroom isolated
-                in its own database tables, and export clean PDF reports.
-              </p>
-              <div class="lp-hero-actions">
-                <button type="button" class="lp-btn-ink lp-btn-shimmer" id="hero-create-cls-btn">Create a classroom</button>
-                <button type="button" class="lp-btn-outline" id="hero-watch-film-btn">
-                  <span class="lp-play-dot" aria-hidden="true"></span>
-                  Watch launch film
-                </button>
-              </div>
+              </span>
+              <span>Polling Solution.</span>
+            </h1>
 
-              <!-- Interactive 3-Act Motion Graphics Showcase -->
-              <div class="lp-mg-stage" id="lp-mg-stage">
-                <div class="lp-mg-tabs" role="tablist" aria-label="Product preview scenes">
-                  <button type="button" class="lp-mg-tab is-active" data-mg-tab="0" role="tab" aria-selected="true">
-                    <span>Live Poll</span>
-                    <i class="lp-mg-tab-prog" aria-hidden="true"></i>
-                  </button>
-                  <button type="button" class="lp-mg-tab" data-mg-tab="1" role="tab" aria-selected="false">
-                    <span>Polled / Missing</span>
-                    <i class="lp-mg-tab-prog" aria-hidden="true"></i>
-                  </button>
-                  <button type="button" class="lp-mg-tab" data-mg-tab="2" role="tab" aria-selected="false">
-                    <span>Invite &amp; PDF</span>
-                    <i class="lp-mg-tab-prog" aria-hidden="true"></i>
-                  </button>
-                </div>
-
-                <div class="lp-mg-card" id="lp-mg-card">
-                  <!-- Act 1: Live Poll -->
-                  <div class="lp-mg-panel is-active" data-mg-panel="0" aria-hidden="false">
-                    <div class="lp-mg-head">
-                      <div class="lp-mg-title-wrap">
-                        <span class="lp-mg-live"><i class="lp-mg-dot"></i>LIVE</span>
-                        <span class="lp-mg-title">Lab Viva Slot Sign-up</span>
-                      </div>
-                      <span class="lp-mg-count" id="lp-mg-count">62 / 62</span>
-                    </div>
-
-                    <div class="lp-mg-body">
-                      <div class="lp-mg-donut-box">
-                        <svg class="lp-mg-donut" viewBox="0 0 84 84">
-                          <circle class="lp-mg-donut-bg" cx="42" cy="42" r="34" />
-                          <circle class="lp-mg-donut-fg" cx="42" cy="42" r="34" />
-                        </svg>
-                        <div class="lp-mg-donut-val" id="lp-mg-pct">100%</div>
-                      </div>
-
-                      <div class="lp-mg-bars">
-                        <div class="lp-mg-bar-row">
-                          <div class="lp-mg-bar-meta"><span>Slot A · 9:00 AM</span><span>24</span></div>
-                          <div class="lp-mg-track"><i class="lp-mg-fill lp-mg-fill-1"></i></div>
-                        </div>
-                        <div class="lp-mg-bar-row">
-                          <div class="lp-mg-bar-meta"><span>Slot B · 11:00 AM</span><span>21</span></div>
-                          <div class="lp-mg-track"><i class="lp-mg-fill lp-mg-fill-2"></i></div>
-                        </div>
-                        <div class="lp-mg-bar-row">
-                          <div class="lp-mg-bar-meta"><span>Slot C · 2:00 PM</span><span>17</span></div>
-                          <div class="lp-mg-track"><i class="lp-mg-fill lp-mg-fill-3"></i></div>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div class="lp-mg-feed">
-                      <span class="lp-mg-toast lp-mg-toast-1"><i class="lp-mg-check">✓</i><strong>ABINIVESH D</strong><span>Response recorded</span></span>
-                      <span class="lp-mg-toast lp-mg-toast-2"><i class="lp-mg-check">✓</i><strong>LAKSHITHA M R</strong><span>Response recorded</span></span>
-                      <span class="lp-mg-toast lp-mg-toast-3"><i class="lp-mg-check">✓</i><strong>SHAHUL HAMEED</strong><span>Response recorded</span></span>
-                    </div>
-                  </div>
-
-                  <!-- Act 2: Polled vs Unpolled Live Split -->
-                  <div class="lp-mg-panel" data-mg-panel="1" aria-hidden="true">
-                    <div class="lp-mg-head">
-                      <div class="lp-mg-title-wrap">
-                        <span class="lp-mg-live"><i class="lp-mg-dot"></i>SYNCED</span>
-                        <span class="lp-mg-title">Attendance Split</span>
-                      </div>
-                      <span class="lp-mg-pill-ok">All accounted</span>
-                    </div>
-
-                    <div class="lp-mg-split">
-                      <div class="lp-mg-col lp-mg-col-ok">
-                        <div class="lp-mg-col-head"><span>Polled</span><strong>60</strong></div>
-                        <div class="lp-mg-row lp-mg-row-in-1"><span>ABINIVESH D</span><i class="lp-mg-check">✓</i></div>
-                        <div class="lp-mg-row lp-mg-row-in-2"><span>GOPIKA M</span><i class="lp-mg-check">✓</i></div>
-                        <div class="lp-mg-row lp-mg-row-in-3"><span>PRANAV S</span><i class="lp-mg-check">✓</i></div>
-                      </div>
-                      <div class="lp-mg-col lp-mg-col-miss">
-                        <div class="lp-mg-col-head"><span>Unpolled</span><strong>2</strong></div>
-                        <div class="lp-mg-row lp-mg-row-out-1"><span>927625BAM034</span><span class="lp-mg-pend">•</span></div>
-                        <div class="lp-mg-row lp-mg-row-out-2"><span>927625BAM049</span><span class="lp-mg-pend">•</span></div>
-                        <div class="lp-mg-row lp-mg-row-done"><span>0 missing · Ready!</span></div>
-                      </div>
-                    </div>
-                  </div>
-
-                  <!-- Act 3: Student Invite Link + Vector PDF Preview -->
-                  <div class="lp-mg-panel" data-mg-panel="2" aria-hidden="true">
-                    <div class="lp-mg-head">
-                      <div class="lp-mg-title-wrap">
-                        <span class="lp-mg-live lp-mg-live-blue">SHARE</span>
-                        <span class="lp-mg-title">Invite &amp; PDF Report</span>
-                      </div>
-                      <span class="lp-mg-copied">Copied ✓</span>
-                    </div>
-
-                    <div class="lp-mg-invite">
-                      <span class="lp-mg-url">lostpoll/?join=AIML2025</span>
-                      <span class="lp-mg-copy-pill">Copy</span>
-                    </div>
-
-                    <div class="lp-mg-pdf-sheet">
-                      <div class="lp-mg-pdf-top">
-                        <span class="lp-mg-pdf-badge">A4 PDF</span>
-                        <span class="lp-mg-pdf-heading">AIML 2025-2029 Report</span>
-                      </div>
-                      <div class="lp-mg-pdf-lines">
-                        <i class="lp-mg-line lp-mg-line-1"></i>
-                        <i class="lp-mg-line lp-mg-line-2"></i>
-                        <i class="lp-mg-line lp-mg-line-3"></i>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                <div class="lp-mg-chip lp-mg-chip-pdf" aria-hidden="true">
-                  <span class="lp-mg-chip-icon">PDF</span>
-                  <span>Report ready</span>
-                </div>
-                <div class="lp-mg-chip lp-mg-chip-iso" aria-hidden="true">
-                  <span class="lp-mg-chip-dot"></span>
-                  <span>4 isolated tables</span>
-                </div>
-              </div>
+            <div class="lp-furns-badges" aria-label="Platform stack">
+              <span class="lp-furns-badge lp-fb-edge" title="Live Edge Sync on Cloudflare">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+              </span>
+              <span class="lp-furns-badge lp-fb-db" title="Isolated PostgreSQL Tables per Classroom">
+                <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
+              </span>
+              <span class="lp-furns-badge lp-fb-pdf" title="Live Charts & Vector A4 PDF Reports">
+                <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+              </span>
             </div>
 
-            <div class="lp-login-card" id="login">
-              <div class="lp-login-head">
-                <div class="lp-login-brand">
-                  <span class="lp-mark lp-mark-sm lp-mark-blink" aria-hidden="true"><i></i><i></i></span>
-                  <div>
-                    <h2 class="lp-login-title">Sign in</h2>
-                    <p class="lp-login-sub">AIML 2025-2029 and approved classrooms</p>
-                  </div>
-                </div>
-              </div>
-
-              <form id="login-form" novalidate>
-                <div class="field">
-                  <label for="login-reg">Register Number / Admin ID</label>
-                  <input id="login-reg" class="input uppercase-input" type="text" autocomplete="username" placeholder="e.g. 927625BAM001" value="${esc(state.loginRegNo)}" required />
-                </div>
-                <div class="field">
-                  <label for="login-password">Password</label>
-                  <div class="pw-wrap">
-                    <input id="login-password" class="input" type="${state.showLoginPw ? 'text' : 'password'}" autocomplete="current-password" placeholder="Enter your password" required />
-                    <button type="button" class="pw-toggle" id="pw-toggle-btn">${state.showLoginPw ? 'Hide' : 'Show'}</button>
-                  </div>
-                </div>
-                ${state.authError ? `<div class="alert alert-error" role="alert">${esc(state.authError)}</div>` : ''}
-                <button type="submit" class="btn btn-primary btn-block" id="login-submit-btn">Sign in</button>
-              </form>
-
-              <button type="button" class="btn btn-secondary btn-block mt-10" id="open-create-cls-btn">Request a new classroom</button>
-
-              <div class="login-help-toggle">
-                <button type="button" class="btn btn-ghost btn-sm" id="toggle-login-help-btn">${state.showLoginHelp ? 'Hide sign-in help' : 'Sign-in help'}</button>
-              </div>
-
-              ${state.showLoginHelp ? `
-                <div class="login-details-panel">
-                  <div class="login-details-row"><span><strong>Students</strong></span><span>Reg No as ID &amp; initial password</span></div>
-                  <div class="login-details-row"><span><strong>Admins</strong></span><span>BAM057 · ELANKEERTHANA</span></div>
-                  <div class="login-details-row"><span><strong>Sessions</strong></span><span>30 days (sign out anytime)</span></div>
-                  <div class="login-details-row"><span><strong>Approvals</strong></span><span>SURYA V M (BAM057)</span></div>
-                </div>
-              ` : ''}
+            <div class="lp-furns-ctas">
+              <button type="button" class="lp-furns-cta-primary lp-btn-shimmer" id="hero-signin-btn">Sign in now</button>
+              <button type="button" class="lp-furns-cta-ghost" id="hero-watch-film-btn">Watch film</button>
             </div>
           </div>
-          <a class="lp-scroll-cue" href="#launch-film" aria-label="Scroll to launch film">
-            <span class="lp-scroll-cue-line" aria-hidden="true"></span>
-            <span>Scroll</span>
-          </a>
+
+          <!-- Angled Floating Device Showcase fanning across bottom edge (FURNS flat-lay inspired) -->
+          <div class="lp-showcase-strip" id="lp-mg-stage" aria-hidden="true">
+            <!-- Device 1: Far-left Tablet (Live Bar Results) -->
+            <div class="lp-dev lp-dev-tablet-left">
+              <div class="lp-dev-bezel">
+                <div class="lp-dev-screen">
+                  <div class="lp-ui-top">
+                    <span class="lp-ui-brand"><i class="lp-ui-dot"></i>LostPoll</span>
+                    <span class="lp-ui-tag">OPEN</span>
+                  </div>
+                  <div class="lp-ui-heading">Lab Viva Slot Sign-up</div>
+                  <div class="lp-ui-bar-row"><span>Slot A</span><span class="lp-ui-track"><i class="lp-ui-fill lp-uf-1"></i></span></div>
+                  <div class="lp-ui-bar-row"><span>Slot B</span><span class="lp-ui-track"><i class="lp-ui-fill lp-uf-2"></i></span></div>
+                  <div class="lp-ui-bar-row"><span>Slot C</span><span class="lp-ui-track"><i class="lp-ui-fill lp-uf-3"></i></span></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Device 2: Mid-left Phone (Student Vote Recorded) -->
+            <div class="lp-dev lp-dev-phone-left">
+              <div class="lp-dev-bezel lp-dev-phone-bezel">
+                <div class="lp-dev-notch"></div>
+                <div class="lp-dev-screen">
+                  <div class="lp-ui-top"><span class="lp-ui-brand">LostPoll</span></div>
+                  <div class="lp-ui-ok-badge">✓ Recorded</div>
+                  <div class="lp-ui-heading">Your vote</div>
+                  <div class="lp-ui-opt lp-ui-opt-on">Slot A · 9 AM</div>
+                  <div class="lp-ui-opt">Slot B · 11 AM</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Device 3: Center Tablet (Polled vs Unpolled Attendance Split) -->
+            <div class="lp-dev lp-dev-tablet-center">
+              <div class="lp-dev-bezel">
+                <div class="lp-dev-screen">
+                  <div class="lp-ui-top">
+                    <span class="lp-ui-brand"><i class="lp-ui-dot"></i>AIML 2025-2029</span>
+                    <span class="lp-ui-count" id="lp-mg-count">62 / 62</span>
+                  </div>
+                  <div class="lp-ui-split">
+                    <div class="lp-ui-col lp-ui-col-g">
+                      <div class="lp-ui-col-t">Polled</div>
+                      <div class="lp-ui-row"><span>ABINIVESH D</span><b>✓</b></div>
+                      <div class="lp-ui-row"><span>LAKSHITHA M R</span><b>✓</b></div>
+                      <div class="lp-ui-row"><span>SHAHUL HAMEED</span><b>✓</b></div>
+                    </div>
+                    <div class="lp-ui-col lp-ui-col-b">
+                      <div class="lp-ui-col-t">Completion</div>
+                      <div class="lp-ui-donut-mini">
+                        <svg viewBox="0 0 64 64">
+                          <circle class="lp-ui-ring-bg" cx="32" cy="32" r="24" />
+                          <circle class="lp-ui-ring-fg" cx="32" cy="32" r="24" />
+                        </svg>
+                        <span id="lp-mg-pct">100%</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Device 4: Mid-right Phone (Invite Link) -->
+            <div class="lp-dev lp-dev-phone-right">
+              <div class="lp-dev-bezel lp-dev-phone-bezel">
+                <div class="lp-dev-notch"></div>
+                <div class="lp-dev-screen">
+                  <div class="lp-ui-top"><span class="lp-ui-brand">Invite</span></div>
+                  <div class="lp-ui-heading">Student Link</div>
+                  <div class="lp-ui-linkbox">?join=AIML2025</div>
+                  <div class="lp-ui-cta-mini">Copy &amp; Share</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Device 5: Far-right Laptop (A4 PDF Report) -->
+            <div class="lp-dev lp-dev-laptop-right">
+              <div class="lp-dev-bezel">
+                <div class="lp-dev-screen">
+                  <div class="lp-ui-top">
+                    <span class="lp-ui-brand">PDF Export</span>
+                    <span class="lp-ui-pdf-pill">A4</span>
+                  </div>
+                  <div class="lp-ui-heading">Poll Summary Report</div>
+                  <div class="lp-ui-pdf-lines">
+                    <i class="lp-ui-pline lp-pl-1"></i>
+                    <i class="lp-ui-pline lp-pl-2"></i>
+                    <i class="lp-ui-pline lp-pl-3"></i>
+                    <i class="lp-ui-pline lp-pl-4"></i>
+                  </div>
+                </div>
+              </div>
+              <div class="lp-dev-laptop-base"></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="lp-section lp-login-section" id="login">
+          <div class="lp-container">
+            <div class="lp-login-band" data-reveal>
+              <div class="lp-login-intro">
+                <p class="lp-kicker">Portal Access</p>
+                <h2 class="lp-section-title">Sign in to your classroom.</h2>
+                <p class="lp-section-sub">
+                  Students enter their Register Number for their first sign-in. Each classroom runs on isolated tables managed by its own admin.
+                </p>
+                <div class="lp-login-quick">
+                  <div><strong>62 students</strong><span>AIML 2025-2029 roster ready</span></div>
+                  <div><strong>30-day session</strong><span>Stay signed in safely</span></div>
+                </div>
+              </div>
+
+              <div class="lp-login-card">
+                <div class="lp-login-head">
+                  <div class="lp-login-brand">
+                    <span class="lp-mark lp-mark-sm lp-mark-blink" aria-hidden="true"><i></i><i></i></span>
+                    <div>
+                      <h2 class="lp-login-title">Sign in</h2>
+                      <p class="lp-login-sub">AIML 2025-2029 and approved classrooms</p>
+                    </div>
+                  </div>
+                </div>
+
+                <form id="login-form" novalidate>
+                  <div class="field">
+                    <label for="login-reg">Register Number / Admin ID</label>
+                    <input id="login-reg" class="input uppercase-input" type="text" autocomplete="username" placeholder="e.g. 927625BAM001" value="${esc(state.loginRegNo)}" required />
+                  </div>
+                  <div class="field">
+                    <label for="login-password">Password</label>
+                    <div class="pw-wrap">
+                      <input id="login-password" class="input" type="${state.showLoginPw ? 'text' : 'password'}" autocomplete="current-password" placeholder="Enter your password" required />
+                      <button type="button" class="pw-toggle" id="pw-toggle-btn">${state.showLoginPw ? 'Hide' : 'Show'}</button>
+                    </div>
+                  </div>
+                  ${state.authError ? `<div class="alert alert-error" role="alert">${esc(state.authError)}</div>` : ''}
+                  <button type="submit" class="btn btn-primary btn-block" id="login-submit-btn">Sign in</button>
+                </form>
+
+                <button type="button" class="btn btn-secondary btn-block mt-10" id="open-create-cls-btn">Request a new classroom</button>
+
+                <div class="login-help-toggle">
+                  <button type="button" class="btn btn-ghost btn-sm" id="toggle-login-help-btn">${state.showLoginHelp ? 'Hide sign-in help' : 'Sign-in help'}</button>
+                </div>
+
+                ${state.showLoginHelp ? `
+                  <div class="login-details-panel">
+                    <div class="login-details-row"><span><strong>Students</strong></span><span>Reg No as ID &amp; initial password</span></div>
+                    <div class="login-details-row"><span><strong>Admins</strong></span><span>BAM057 · ELANKEERTHANA</span></div>
+                    <div class="login-details-row"><span><strong>Sessions</strong></span><span>30 days (sign out anytime)</span></div>
+                    <div class="login-details-row"><span><strong>Approvals</strong></span><span>SURYA V M (BAM057)</span></div>
+                  </div>
+                ` : ''}
+              </div>
+            </div>
+          </div>
         </section>
 
         <section class="lp-section lp-film-section" id="launch-film">
@@ -1364,6 +1345,18 @@
     if (createClsBtn) createClsBtn.addEventListener('click', openCreateModal);
     const heroCreateClsBtn = document.getElementById('hero-create-cls-btn');
     if (heroCreateClsBtn) heroCreateClsBtn.addEventListener('click', openCreateModal);
+
+    const heroSigninBtn = document.getElementById('hero-signin-btn');
+    if (heroSigninBtn) {
+      heroSigninBtn.addEventListener('click', () => {
+        const loginSec = document.getElementById('login');
+        if (loginSec) loginSec.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        setTimeout(() => {
+          const inp = document.getElementById('login-reg');
+          if (inp) inp.focus({ preventScroll: true });
+        }, 420);
+      });
+    }
 
     const watchFilmBtn = document.getElementById('hero-watch-film-btn');
     if (watchFilmBtn) {
