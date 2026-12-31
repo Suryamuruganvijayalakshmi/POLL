@@ -844,7 +844,7 @@
           return;
         }
         if (activeIdx !== 0) return;
-        const t = Math.min(1, (Date.now() - act0Started) / cycleMs);
+        const t = ((Date.now() - act0Started) % cycleMs) / cycleMs;
         let progress;
         if (t < 0.08) progress = 0;
         else if (t < 0.62) {
