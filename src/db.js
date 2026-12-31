@@ -33,19 +33,36 @@ function shouldUseSsl(connectionString, usingHyperdrive) {
   return { rejectUnauthorized: false };
 }
 
+function sanitizeConnectionString(raw, usingHyperdrive) {
+  if (usingHyperdrive) return raw;
+  try {
+    const u = new URL(raw);
+    // Cloudflare Workers nodejs_compat pg client does not support SCRAM channel_binding
+    u.searchParams.delete('channel_binding');
+    if (u.searchParams.get('sslmode') && !/disable/i.test(u.searchParams.get('sslmode'))) {
+      u.searchParams.delete('sslmode');
+    }
+    return u.toString();
+  } catch {
+    return raw.replace(/([?&])channel_binding=[^&]*&?/gi, '$1').replace(/[?&]$/, '');
+  }
+}
+
 export async function withPg(env, fn) {
   const usingHyperdrive = Boolean(env && env.HYPERDRIVE && env.HYPERDRIVE.connectionString);
-  const connectionString = getConnectionString(env);
-  if (!connectionString) {
+  const rawUrl = getConnectionString(env);
+  if (!rawUrl) {
     throw Object.assign(
       new Error('DATABASE_URL (or HYPERDRIVE binding) is not configured.'),
       { status: 503, pgCode: 'NO_CONFIG' }
     );
   }
 
+  const useSsl = shouldUseSsl(rawUrl, usingHyperdrive);
+  const connectionString = sanitizeConnectionString(rawUrl, usingHyperdrive);
   const client = new Client({
     connectionString,
-    ssl: shouldUseSsl(connectionString, usingHyperdrive)
+    ssl: useSsl
   });
 
   await client.connect();
