@@ -5396,3 +5396,228 @@ html[data-theme="dark"] .lp-ui-col-g .lp-ui-col-t { color: #6ee7b7; }
     stroke-dashoffset: 0 !important;
   }
 }
+
+/* ==========================================================================
+ * Full-Site Harmonization with FURNS-Inspired Hero + SEO Fallback Styles
+ * ========================================================================== */
+
+.noscript-fallback {
+  max-width: 640px;
+  margin: 64px auto;
+  padding: 28px 24px;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  background: #ffffff;
+  color: #0f172a;
+  font-family: "Geist", system-ui, sans-serif;
+}
+
+.noscript-fallback h1 {
+  margin: 0 0 10px;
+  font-size: 24px;
+}
+
+.lp-head-center {
+  margin-left: auto;
+  margin-right: auto;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.lp-film-head.lp-head-center {
+  justify-content: center;
+  gap: 8px;
+  max-width: 680px;
+  margin-bottom: 30px;
+}
+
+.lp-film-head.lp-head-center .lp-section-sub {
+  max-width: 56ch;
+}
+
+/* Device-bezel wrapper on Launch Film (echoes hero floating tablets) */
+.lp-film-bezel {
+  max-width: 980px;
+  margin: 0 auto;
+  background: #0b1220;
+  border-radius: 18px;
+  padding: 10px;
+  border: 1px solid rgba(15, 23, 42, 0.2);
+  box-shadow: 0 28px 60px -24px rgba(11, 18, 32, 0.34);
+}
+
+html[data-theme="dark"] .lp-film-bezel {
+  background: #1e293b;
+  border-color: rgba(148, 163, 184, 0.24);
+  box-shadow: 0 32px 64px -22px rgba(0, 0, 0, 0.72);
+}
+
+.lp-film-bezel .lp-film-frame {
+  border: none;
+  border-radius: 11px;
+  box-shadow: none;
+}
+
+/* Floating Capabilities cards with circular icon badges (matches hero 3-badge row) */
+.lp-feature-grid-cards {
+  background: transparent;
+  border: none;
+  gap: 18px;
+  overflow: visible;
+}
+
+.lp-feature-grid-cards .lp-feature-card {
+  background: var(--lp-surface);
+  border: 1px solid var(--lp-border);
+  border-radius: 12px;
+  padding: 26px 24px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  box-shadow: 0 8px 22px -18px rgba(15, 23, 42, 0.2);
+}
+
+.lp-feature-grid-cards .lp-feature-card:hover {
+  background: var(--lp-surface);
+  border-color: var(--lp-border-strong);
+  transform: translateY(-3px);
+  box-shadow: 0 16px 30px -20px rgba(15, 23, 42, 0.26);
+}
+
+html[data-theme="dark"] .lp-feature-grid-cards .lp-feature-card:hover {
+  box-shadow: 0 16px 32px -18px rgba(0, 0, 0, 0.65);
+}
+
+.lp-cap-icon {
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 14px;
+  border: 1px solid var(--lp-border);
+  box-shadow: 0 6px 16px -8px rgba(15, 23, 42, 0.16);
+}
+
+.lp-ci-dark {
+  background: #0b1220;
+  color: #ffffff;
+  border-color: #0b1220;
+}
+
+html[data-theme="dark"] .lp-ci-dark {
+  background: #f8fafc;
+  color: #0b1220;
+  border-color: #f8fafc;
+}
+
+.lp-ci-blue {
+  background: #eff6ff;
+  color: #1d4ed8;
+  border-color: #bfdbfe;
+}
+
+html[data-theme="dark"] .lp-ci-blue {
+  background: rgba(59, 130, 246, 0.16);
+  color: #60a5fa;
+  border-color: rgba(59, 130, 246, 0.3);
+}
+
+.lp-ci-green {
+  background: #ecfdf5;
+  color: #059669;
+  border-color: #a7f3d0;
+}
+
+html[data-theme="dark"] .lp-ci-green {
+  background: rgba(16, 185, 129, 0.16);
+  color: #34d399;
+  border-color: rgba(16, 185, 129, 0.3);
+}
+
+/* Match Product cards, Buttons, Headings & Footer to Hero */
+.lp-product-card {
+  border-radius: 12px;
+  box-shadow: 0 8px 22px -18px rgba(15, 23, 42, 0.18);
+}
+
+.lp-product-link {
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.lp-contact-band {
+  background: #0b1220;
+}
+
+.lp-footer-brand-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.lp-mark-footer {
+  background: #f8fafc;
+}
+
+.lp-mark-footer i {
+  background: #0b1220;
+}
+
+/* Harmonize signed-in dashboard headings & button geometry with Hero */
+.page-title,
+.brand-title,
+.modal-title,
+.kpi-value,
+.stat-tile-value {
+  font-family: "Funnel", "Geist", sans-serif;
+}
+
+.btn {
+  border-radius: 6px;
+}
+
+.btn-primary {
+  background: #1d4ed8;
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: #1e40af;
+}
+
+.input,
+.textarea,
+.select {
+  border-radius: 6px;
+}
+
+.card,
+.split-list-card,
+.chart-card,
+.kpi-card,
+.stat-tile,
+.invite-card,
+.lp-login-card {
+  border-radius: 12px;
+}
+
+@media (max-width: 640px) {
+  .lp-film-bezel {
+    padding: 6px;
+    border-radius: 14px;
+  }
+
+  .lp-film-bezel .lp-film-frame {
+    border-radius: 9px;
+  }
+
+  .lp-feature-grid-cards {
+    gap: 12px;
+  }
+}

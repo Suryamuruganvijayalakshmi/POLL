@@ -1125,62 +1125,81 @@
 
         <section class="lp-section lp-film-section" id="launch-film">
           <div class="lp-container">
-            <div class="lp-film-head" data-reveal>
-              <div>
-                <p class="lp-kicker">Launch Film</p>
-                <h2 class="lp-section-title">See LostPoll in action.</h2>
-              </div>
-              <p class="lp-section-sub lp-film-sub">
+            <div class="lp-film-head lp-head-center" data-reveal>
+              <p class="lp-kicker">Launch Film</p>
+              <h2 class="lp-section-title">See LostPoll in action.</h2>
+              <p class="lp-section-sub">
                 From creating a poll and sharing a WhatsApp invite link to live completion charts and one-tap PDF reports.
               </p>
             </div>
-            <div class="lp-film-frame" data-reveal>
-              <video
-                id="lostpoll-launch-video"
-                class="lp-film-video"
-                src="/media/lostpoll-launch-film.mp4"
-                controls
-                playsinline
-                preload="metadata"
-                aria-label="LostPoll by Zenithway Solutions launch film"
-              >
-                Your browser does not support embedded video. <a href="/media/lostpoll-launch-film.mp4">Download the launch film</a>.
-              </video>
+            <div class="lp-film-bezel" data-reveal>
+              <div class="lp-film-frame">
+                <video
+                  id="lostpoll-launch-video"
+                  class="lp-film-video"
+                  src="/media/lostpoll-launch-film.mp4"
+                  poster="/icon-512.png"
+                  controls
+                  playsinline
+                  preload="metadata"
+                  aria-label="LostPoll by Zenithway Solutions launch film"
+                >
+                  Your browser does not support embedded video. <a href="/media/lostpoll-launch-film.mp4">Download the launch film</a>.
+                </video>
+              </div>
             </div>
           </div>
         </section>
 
         <section class="lp-section lp-section-alt" id="how-it-works">
           <div class="lp-container">
-            <div class="lp-section-head" data-reveal>
+            <div class="lp-section-head lp-head-center" data-reveal>
               <p class="lp-kicker">Capabilities</p>
-              <h2 class="lp-section-title">Everything required to run polls without spreadsheets or chat follow-ups.</h2>
+              <h2 class="lp-section-title">Built for clean, accountable polling.</h2>
               <p class="lp-section-sub">
-                Built for college batches, clubs, and small teams that need accountable responses and clean records.
+                Everything college batches, clubs, and small teams need without spreadsheets or chat follow-ups.
               </p>
             </div>
-            <div class="lp-feature-grid">
+            <div class="lp-feature-grid lp-feature-grid-cards">
               <article class="lp-feature-card" data-reveal>
+                <span class="lp-cap-icon lp-ci-green" aria-hidden="true">
+                  <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
+                </span>
                 <h3>Separate tables per classroom</h3>
                 <p>Each approved classroom receives its own dedicated PostgreSQL tables for students, polls, options, and responses.</p>
               </article>
               <article class="lp-feature-card" data-reveal>
+                <span class="lp-cap-icon lp-ci-blue" aria-hidden="true">
+                  <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                </span>
                 <h3>Polled &amp; unpolled lists</h3>
                 <p>View responded and missing members in two separate searchable lists with one-click copy for reminders.</p>
               </article>
               <article class="lp-feature-card" data-reveal>
+                <span class="lp-cap-icon lp-ci-dark" aria-hidden="true">
+                  <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+                </span>
                 <h3>Student invite links</h3>
                 <p>Admins share a single join link from their dashboard so new students register directly into the right classroom.</p>
               </article>
               <article class="lp-feature-card" data-reveal>
+                <span class="lp-cap-icon lp-ci-blue" aria-hidden="true">
+                  <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+                </span>
                 <h3>Charts &amp; PDF reports</h3>
                 <p>Completion donut charts, option bar graphs, CSV exports, and printable A4 PDF reports ready for faculty submission.</p>
               </article>
               <article class="lp-feature-card" data-reveal>
+                <span class="lp-cap-icon lp-ci-dark" aria-hidden="true">
+                  <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                </span>
                 <h3>Account security</h3>
                 <p>PBKDF2 hashed passwords, mandatory password change on first login, strict 30-day sessions, and admin role management.</p>
               </article>
               <article class="lp-feature-card" data-reveal>
+                <span class="lp-cap-icon lp-ci-green" aria-hidden="true">
+                  <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+                </span>
                 <h3>Live synchronization</h3>
                 <p>Vote counts, participant lists, charts, and pending classroom approvals stay up to date automatically.</p>
               </article>
@@ -1190,7 +1209,7 @@
 
         <section class="lp-section" id="products">
           <div class="lp-container">
-            <div class="lp-section-head" data-reveal>
+            <div class="lp-section-head lp-head-center" data-reveal>
               <p class="lp-kicker">Zenithway Solutions Products</p>
               <h2 class="lp-section-title">Software and utility tools built under Zenithway Solutions.</h2>
               <p class="lp-section-sub">
@@ -1295,7 +1314,10 @@
               </div>
             </div>
             <div class="lp-footer-bottom">
-              <span>© 2026 Zenithway Solutions · LostPoll</span>
+              <span class="lp-footer-brand-row">
+                <span class="lp-mark lp-mark-sm lp-mark-footer" aria-hidden="true"><i></i><i></i></span>
+                <span>© 2026 Zenithway Solutions · LostPoll</span>
+              </span>
               <span>
                 <a href="https://signbridge.click" target="_blank" rel="noopener noreferrer">signbridge.click</a>
                 ·
