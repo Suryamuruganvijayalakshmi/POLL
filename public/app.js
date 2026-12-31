@@ -751,6 +751,53 @@
     });
   }
 
+  let heroCounterTimer = null;
+
+  function initHeroMotionCounter() {
+    if (heroCounterTimer) {
+      clearInterval(heroCounterTimer);
+      heroCounterTimer = null;
+    }
+    const pctEl = document.getElementById('lp-mg-pct');
+    const countEl = document.getElementById('lp-mg-count');
+    if (!pctEl || !countEl) return;
+
+    const prefersReduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (prefersReduced) {
+      pctEl.textContent = '100%';
+      countEl.textContent = '62 / 62';
+      return;
+    }
+
+    const cycleMs = 6400;
+    const total = 62;
+    const started = Date.now();
+    const tick = () => {
+      if (!document.body.contains(pctEl)) {
+        clearInterval(heroCounterTimer);
+        heroCounterTimer = null;
+        return;
+      }
+      const t = ((Date.now() - started) % cycleMs) / cycleMs;
+      let progress;
+      if (t < 0.08) progress = 0;
+      else if (t < 0.56) {
+        const u = (t - 0.08) / 0.48;
+        progress = 1 - Math.pow(1 - u, 3);
+      } else if (t < 0.88) progress = 1;
+      else {
+        const u = (t - 0.88) / 0.12;
+        progress = Math.max(0, 1 - u);
+      }
+      const polled = Math.round(progress * total);
+      const pct = Math.round(progress * 100);
+      pctEl.textContent = `${pct}%`;
+      countEl.textContent = `${polled} / ${total}`;
+    };
+    tick();
+    heroCounterTimer = setInterval(tick, 70);
+  }
+
   let revealObserver = null;
   let landingHeroPlayed = false;
 
@@ -821,36 +868,100 @@
         <section class="lp-hero" id="top">
           <div class="lp-hero-grid">
             <div class="lp-hero-left">
-              <p class="lp-eyebrow-text">A product by Zenithway Solutions</p>
-              <h1 class="lp-hero-title">Classroom polls with complete attendance clarity.</h1>
+              <p class="lp-eyebrow-text">
+                <span class="lp-eyebrow-pulse" aria-hidden="true"></span>
+                A product by Zenithway Solutions
+              </p>
+              <h1 class="lp-hero-title">
+                <span class="lp-line-mask"><span>Classroom polls</span></span>
+                <span class="lp-line-mask"><span>with complete</span></span>
+                <span class="lp-line-mask lp-title-accent-row">
+                  <span class="lp-word-rotor" aria-live="off">
+                    <span class="lp-rotor-track">
+                      <span>clarity.</span>
+                      <span>attendance.</span>
+                      <span>control.</span>
+                      <span>clarity.</span>
+                    </span>
+                  </span>
+                  <i class="lp-accent-underline" aria-hidden="true"></i>
+                </span>
+              </h1>
               <p class="lp-hero-sub">
-                Create polls and sign-ups in seconds, separate polled and unpolled members automatically,
-                keep every classroom isolated in its own database tables, and export clean PDF reports.
+                Separate polled and unpolled members automatically, keep every classroom isolated
+                in its own database tables, and export clean PDF reports.
               </p>
               <div class="lp-hero-actions">
-                <button type="button" class="lp-btn-ink" id="hero-create-cls-btn">Create a classroom</button>
-                <button type="button" class="lp-btn-outline" id="hero-watch-film-btn">Watch launch film</button>
+                <button type="button" class="lp-btn-ink lp-btn-shimmer" id="hero-create-cls-btn">Create a classroom</button>
+                <button type="button" class="lp-btn-outline" id="hero-watch-film-btn">
+                  <span class="lp-play-dot" aria-hidden="true"></span>
+                  Watch launch film
+                </button>
               </div>
-              <dl class="lp-metrics">
-                <div>
-                  <dt>Isolated storage</dt>
-                  <dd>4 dedicated tables per classroom</dd>
+
+              <!-- Live Motion Graphic Demo Stage (pure CSS + SVG, zero background clutter) -->
+              <div class="lp-mg-stage" aria-hidden="true">
+                <div class="lp-mg-card">
+                  <div class="lp-mg-head">
+                    <div class="lp-mg-title-wrap">
+                      <span class="lp-mg-live"><i class="lp-mg-dot"></i>LIVE</span>
+                      <span class="lp-mg-title">Lab Viva Slot Sign-up</span>
+                    </div>
+                    <span class="lp-mg-count" id="lp-mg-count">62 / 62</span>
+                  </div>
+
+                  <div class="lp-mg-body">
+                    <div class="lp-mg-donut-box">
+                      <svg class="lp-mg-donut" viewBox="0 0 84 84">
+                        <circle class="lp-mg-donut-bg" cx="42" cy="42" r="34" />
+                        <circle class="lp-mg-donut-fg" cx="42" cy="42" r="34" />
+                      </svg>
+                      <div class="lp-mg-donut-val" id="lp-mg-pct">100%</div>
+                    </div>
+
+                    <div class="lp-mg-bars">
+                      <div class="lp-mg-bar-row">
+                        <div class="lp-mg-bar-meta"><span>Slot A · 9:00 AM</span><span>24</span></div>
+                        <div class="lp-mg-track"><i class="lp-mg-fill lp-mg-fill-1"></i></div>
+                      </div>
+                      <div class="lp-mg-bar-row">
+                        <div class="lp-mg-bar-meta"><span>Slot B · 11:00 AM</span><span>21</span></div>
+                        <div class="lp-mg-track"><i class="lp-mg-fill lp-mg-fill-2"></i></div>
+                      </div>
+                      <div class="lp-mg-bar-row">
+                        <div class="lp-mg-bar-meta"><span>Slot C · 2:00 PM</span><span>17</span></div>
+                        <div class="lp-mg-track"><i class="lp-mg-fill lp-mg-fill-3"></i></div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="lp-mg-feed">
+                    <span class="lp-mg-toast lp-mg-toast-1"><i class="lp-mg-check">✓</i><strong>ABINIVESH D</strong><span>Response recorded</span></span>
+                    <span class="lp-mg-toast lp-mg-toast-2"><i class="lp-mg-check">✓</i><strong>LAKSHITHA M R</strong><span>Response recorded</span></span>
+                    <span class="lp-mg-toast lp-mg-toast-3"><i class="lp-mg-check">✓</i><strong>SHAHUL HAMEED</strong><span>Response recorded</span></span>
+                  </div>
                 </div>
-                <div>
-                  <dt>Live tracking</dt>
-                  <dd>Auto-synced polled &amp; unpolled lists</dd>
+
+                <div class="lp-mg-chip lp-mg-chip-pdf">
+                  <span class="lp-mg-chip-icon">PDF</span>
+                  <span>Report ready</span>
                 </div>
-                <div>
-                  <dt>Reporting</dt>
-                  <dd>CSV export &amp; A4 PDF graphs</dd>
+                <div class="lp-mg-chip lp-mg-chip-iso">
+                  <span class="lp-mg-chip-dot"></span>
+                  <span>4 isolated tables</span>
                 </div>
-              </dl>
+              </div>
             </div>
 
             <div class="lp-login-card" id="login">
               <div class="lp-login-head">
-                <h2 class="lp-login-title">Sign in</h2>
-                <p class="lp-login-sub">AIML 2025-2029 and approved classrooms</p>
+                <div class="lp-login-brand">
+                  <span class="lp-mark lp-mark-sm lp-mark-blink" aria-hidden="true"><i></i><i></i></span>
+                  <div>
+                    <h2 class="lp-login-title">Sign in</h2>
+                    <p class="lp-login-sub">AIML 2025-2029 and approved classrooms</p>
+                  </div>
+                </div>
               </div>
 
               <form id="login-form" novalidate>
@@ -885,6 +996,10 @@
               ` : ''}
             </div>
           </div>
+          <a class="lp-scroll-cue" href="#launch-film" aria-label="Scroll to launch film">
+            <span class="lp-scroll-cue-line" aria-hidden="true"></span>
+            <span>Scroll</span>
+          </a>
         </section>
 
         <section class="lp-section lp-film-section" id="launch-film">
@@ -1077,6 +1192,7 @@
     if (authThemeBtn) authThemeBtn.addEventListener('click', toggleTheme);
 
     initLandingReveal();
+    initHeroMotionCounter();
 
     const pwToggle = document.getElementById('pw-toggle-btn');
     if (pwToggle) {
