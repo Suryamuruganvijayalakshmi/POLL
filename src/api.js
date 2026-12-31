@@ -1,6 +1,12 @@
-// Cloudflare Worker / Pages Functions API — ClassPoll Multi-Classroom (Isolated Tables)
-// Every approved classroom owns its own 4 separate physical PostgreSQL tables in Supabase:
-//   <prefix>_students, <prefix>_polls, <prefix>_poll_options, <prefix>_poll_responses
+// LostPoll by Zenithway Solutions — Pure PostgreSQL API Handler
+// Zero Supabase dependency! Works with Cloudflare Hyperdrive or DATABASE_URL
+// on ANY PostgreSQL 14+ server (pgAdmin / local, Neon, Railway, Render, VPS).
+//
+// Isolated Multi-Classroom Architecture:
+//   Global registry: public.classrooms, public.auth_directory, public.sessions
+//   Per-classroom:   <prefix>_students, <prefix>_polls, <prefix>_poll_options, <prefix>_poll_responses
+
+import { query, queryOne, queryAll, withPg, quoteIdent, getConnectionString } from './db.js';
 
 const COOKIE_NAME = 'cp_session';
 const PBKDF2_ITERATIONS = 100000;
@@ -17,10 +23,11 @@ function tableNames(prefix) {
     throw Object.assign(new Error('Invalid classroom table identifier.'), { status: 500 });
   }
   return {
-    students: `${prefix}_students`,
-    polls: `${prefix}_polls`,
-    options: `${prefix}_poll_options`,
-    responses: `${prefix}_poll_responses`
+    students: quoteIdent(`${prefix}_students`),
+    polls: quoteIdent(`${prefix}_polls`),
+    options: quoteIdent(`${prefix}_poll_options`),
+    responses: quoteIdent(`${prefix}_poll_responses`),
+    prefix
   };
 }
 
@@ -165,6 +172,13 @@ function csvCell(value) {
   return `"${str.replace(/"/g, '""')}"`;
 }
 
+function toIso(v) {
+  if (!v) return null;
+  if (v instanceof Date) return v.toISOString();
+  const ms = Date.parse(v);
+  return Number.isNaN(ms) ? null : new Date(ms).toISOString();
+}
+
 // ---------------------------------------------------------------------------
 // HTTP & Cookie Helpers
 // ---------------------------------------------------------------------------
@@ -212,7 +226,7 @@ function buildSessionCookie(request, token, maxAgeSec) {
 }
 
 function getSessionTtlMs(env) {
-  const days = Number(env.SESSION_TTL_DAYS) || DEFAULT_SESSION_TTL_DAYS;
+  const days = Number(env && env.SESSION_TTL_DAYS) || DEFAULT_SESSION_TTL_DAYS;
   return days * 24 * 60 * 60 * 1000;
 }
 
@@ -223,69 +237,6 @@ async function readJson(request) {
     return JSON.parse(text);
   } catch {
     throw Object.assign(new Error('Invalid JSON request body.'), { status: 400 });
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Supabase REST Client (supports both legacy JWT and new sb_secret_* keys)
-// ---------------------------------------------------------------------------
-function getSupabaseConfig(env) {
-  const url = (env.SUPABASE_URL || '').trim().replace(/\/+$/, '');
-  const key = (env.SUPABASE_SERVICE_ROLE_KEY || env.SUPABASE_SECRET_KEY || '').trim();
-  if (!url || !key) {
-    throw Object.assign(
-      new Error('Server is missing SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY environment variables.'),
-      { status: 500 }
-    );
-  }
-  return { url, key };
-}
-
-async function sb(env, path, opts = {}) {
-  const { url, key } = getSupabaseConfig(env);
-  const headers = {
-    apikey: key,
-    'User-Agent': 'ClassPoll-Worker/1.0',
-    ...(key.startsWith('sb_secret_') ? {} : { Authorization: `Bearer ${key}` }),
-    ...(opts.headers || {})
-  };
-  let body;
-  if (opts.body !== undefined) {
-    headers['Content-Type'] = 'application/json';
-    body = JSON.stringify(opts.body);
-  }
-  const res = await fetch(`${url}/rest/v1/${path}`, {
-    method: opts.method || 'GET',
-    headers,
-    body
-  });
-  if (res.status === 204) return null;
-  const text = await res.text();
-  let data = null;
-  try { data = text ? JSON.parse(text) : null; } catch { data = text; }
-  if (!res.ok) {
-    const msg = data && typeof data === 'object' ? (data.message || data.error || data.hint) : null;
-    console.error('[Supabase error]', res.status, path, msg || text);
-    const err = new Error('Database error. Please try again.');
-    err.status = res.status >= 500 ? 502 : res.status;
-    err.pgCode = data && typeof data === 'object' ? data.code : null;
-    throw err;
-  }
-  return data;
-}
-
-// Wait briefly for PostgREST schema cache reload right after creating a classroom's tables
-async function sbWithRetry(env, path, opts = {}, attempts = 4) {
-  for (let i = 0; i < attempts; i++) {
-    try {
-      return await sb(env, path, opts);
-    } catch (err) {
-      if (err && err.pgCode === 'PGRST205' && i < attempts - 1) {
-        await new Promise((r) => setTimeout(r, 450 * (i + 1)));
-        continue;
-      }
-      throw err;
-    }
   }
 }
 
@@ -309,7 +260,7 @@ function sanitizeUserSelf(u, classroom) {
     inRoster: u.in_roster !== false,
     mustChangePassword: Boolean(u.must_change_password || !u.password_hash),
     hasCustomPassword: Boolean(u.password_hash && !u.must_change_password),
-    createdAt: u.created_at
+    createdAt: toIso(u.created_at)
   };
 }
 
@@ -326,36 +277,33 @@ function sanitizeUserAdmin(u, classroomId) {
     active: Boolean(u.active),
     mustChangePassword: Boolean(u.must_change_password || !u.password_hash),
     hasCustomPassword: Boolean(u.password_hash && !u.must_change_password),
-    createdAt: u.created_at
+    createdAt: toIso(u.created_at)
   };
 }
 
 function isPollEffectivelyClosed(poll) {
   if (poll.status !== 'open') return true;
   if (poll.deadline) {
-    const ms = Date.parse(poll.deadline);
+    const ms = Date.parse(toIso(poll.deadline));
     if (!Number.isNaN(ms) && ms <= Date.now()) return true;
   }
   return false;
 }
 
 async function getClassroomById(env, classroomId) {
-  const rows = await sb(env, `classrooms?id=eq.${encodeURIComponent(classroomId)}&limit=1`);
-  return Array.isArray(rows) && rows.length > 0 ? rows[0] : null;
+  return queryOne(env, 'SELECT * FROM public.classrooms WHERE id = $1 LIMIT 1', [classroomId]);
 }
 
 async function getClassroomByJoinToken(env, rawToken) {
   const token = normalizeToken(rawToken);
   if (!token) return null;
-  const rows = await sb(env, `classrooms?join_token=eq.${encodeURIComponent(token)}&limit=1`);
-  return Array.isArray(rows) && rows.length > 0 ? rows[0] : null;
+  return queryOne(env, 'SELECT * FROM public.classrooms WHERE join_token = $1 LIMIT 1', [token]);
 }
 
 async function lookupAuthDirectory(env, rawId) {
   const norm = normalizeRegNo(rawId);
   if (!norm) return null;
-  const rows = await sb(env, `auth_directory?login_id=eq.${encodeURIComponent(norm)}&limit=1`);
-  return Array.isArray(rows) && rows.length > 0 ? rows[0] : null;
+  return queryOne(env, 'SELECT * FROM public.auth_directory WHERE login_id = $1 LIMIT 1', [norm]);
 }
 
 async function getSession(env, request) {
@@ -363,26 +311,32 @@ async function getSession(env, request) {
   const token = cookies[COOKIE_NAME];
   if (!token) return null;
   const tokenHash = await sha256Hex(token);
-  const rows = await sb(env, `sessions?token_hash=eq.${encodeURIComponent(tokenHash)}&limit=1`);
-  if (!Array.isArray(rows) || rows.length === 0) return null;
-  const session = rows[0];
-  if (Date.parse(session.expires_at) <= Date.now()) {
-    await sb(env, `sessions?token_hash=eq.${encodeURIComponent(tokenHash)}`, { method: 'DELETE' });
-    return null;
-  }
-  const classroom = await getClassroomById(env, session.classroom_id);
-  if (!classroom || classroom.status !== 'approved') {
-    await sb(env, `sessions?token_hash=eq.${encodeURIComponent(tokenHash)}`, { method: 'DELETE' });
-    return null;
-  }
-  const T = tableNames(classroom.table_prefix);
-  const users = await sb(env, `${T.students}?id=eq.${encodeURIComponent(session.user_id)}&limit=1`);
-  if (!Array.isArray(users) || users.length === 0 || !users[0].active) {
-    await sb(env, `sessions?token_hash=eq.${encodeURIComponent(tokenHash)}`, { method: 'DELETE' });
-    return null;
-  }
-  // Strict 30-day session expiry (no sliding renewal)
-  return { tokenHash, session, classroom, tables: T, user: users[0] };
+
+  return withPg(env, async (client) => {
+    const sRes = await client.query('SELECT * FROM public.sessions WHERE token_hash = $1 LIMIT 1', [tokenHash]);
+    if (sRes.rows.length === 0) return null;
+    const session = sRes.rows[0];
+    if (Date.parse(toIso(session.expires_at)) <= Date.now()) {
+      await client.query('DELETE FROM public.sessions WHERE token_hash = $1', [tokenHash]);
+      return null;
+    }
+
+    const cRes = await client.query('SELECT * FROM public.classrooms WHERE id = $1 LIMIT 1', [session.classroom_id]);
+    const classroom = cRes.rows[0];
+    if (!classroom || classroom.status !== 'approved') {
+      await client.query('DELETE FROM public.sessions WHERE token_hash = $1', [tokenHash]);
+      return null;
+    }
+
+    const T = tableNames(classroom.table_prefix);
+    const uRes = await client.query(`SELECT * FROM public.${T.students} WHERE id = $1 LIMIT 1`, [session.user_id]);
+    const user = uRes.rows[0];
+    if (!user || !user.active) {
+      await client.query('DELETE FROM public.sessions WHERE token_hash = $1', [tokenHash]);
+      return null;
+    }
+    return { tokenHash, session, classroom, tables: T, user };
+  });
 }
 
 async function createSessionCookie(env, request, classroomId, userId) {
@@ -390,182 +344,194 @@ async function createSessionCookie(env, request, classroomId, userId) {
   const tokenHash = await sha256Hex(token);
   const ttlMs = getSessionTtlMs(env);
   const expiresAt = new Date(Date.now() + ttlMs).toISOString();
-  await sb(env, 'sessions', {
-    method: 'POST',
-    body: { token_hash: tokenHash, classroom_id: classroomId, user_id: userId, expires_at: expiresAt }
-  });
+  await query(
+    env,
+    'INSERT INTO public.sessions (token_hash, classroom_id, user_id, expires_at) VALUES ($1, $2, $3, $4)',
+    [tokenHash, classroomId, userId, expiresAt]
+  );
   return buildSessionCookie(request, token, Math.floor(ttlMs / 1000));
 }
 
 async function revokeUserSessions(env, classroomId, userId, exceptHash = null) {
-  let q = `sessions?classroom_id=eq.${encodeURIComponent(classroomId)}&user_id=eq.${encodeURIComponent(userId)}`;
-  if (exceptHash) q += `&token_hash=neq.${encodeURIComponent(exceptHash)}`;
-  await sb(env, q, { method: 'DELETE' });
+  if (exceptHash) {
+    await query(
+      env,
+      'DELETE FROM public.sessions WHERE classroom_id = $1 AND user_id = $2 AND token_hash <> $3',
+      [classroomId, userId, exceptHash]
+    );
+  } else {
+    await query(env, 'DELETE FROM public.sessions WHERE classroom_id = $1 AND user_id = $2', [classroomId, userId]);
+  }
 }
 
-async function loadAllPollsForUser(env, tables, user) {
-  const [polls, options, responses, roster] = await Promise.all([
-    sb(env, `${tables.polls}?select=*&order=created_at.desc`),
-    sb(env, `${tables.options}?select=*&order=sort_order.asc`),
-    sb(env, `${tables.responses}?select=*`),
-    sb(env, `${tables.students}?select=id,reg_no,name&active=eq.true&in_roster=eq.true`)
-  ]);
+async function loadAllPollsForUser(env, T, user) {
+  return withPg(env, async (client) => {
+    const [pollsRes, optsRes, respsRes, rosterRes] = await Promise.all([
+      client.query(`SELECT * FROM public.${T.polls} ORDER BY created_at DESC`),
+      client.query(`SELECT * FROM public.${T.options} ORDER BY sort_order ASC`),
+      client.query(`SELECT * FROM public.${T.responses}`),
+      client.query(`SELECT id, reg_no, name FROM public.${T.students} WHERE active = true AND in_roster = true`)
+    ]);
 
-  const rosterIds = new Set((roster || []).map((s) => s.id));
-  const optsByPoll = new Map();
-  for (const o of options || []) {
-    if (!optsByPoll.has(o.poll_id)) optsByPoll.set(o.poll_id, []);
-    optsByPoll.get(o.poll_id).push(o);
-  }
-  const respByPoll = new Map();
-  for (const r of responses || []) {
-    if (!respByPoll.has(r.poll_id)) respByPoll.set(r.poll_id, []);
-    respByPoll.get(r.poll_id).push(r);
-  }
-
-  const isAdmin = user.role === 'admin';
-  const serialized = (polls || []).map((poll) => {
-    const pOpts = optsByPoll.get(poll.id) || [];
-    const pResps = respByPoll.get(poll.id) || [];
-    const myResp = pResps.find((r) => r.user_id === user.id) || null;
-    const mySet = new Set(myResp ? myResp.option_ids || [] : []);
-    const counts = {};
-    const polledIds = new Set();
-
-    for (const r of pResps) {
-      if (!rosterIds.has(r.user_id)) continue;
-      polledIds.add(r.user_id);
-      for (const oid of r.option_ids || []) counts[oid] = (counts[oid] || 0) + 1;
+    const rosterIds = new Set(rosterRes.rows.map((s) => s.id));
+    const optsByPoll = new Map();
+    for (const o of optsRes.rows) {
+      if (!optsByPoll.has(o.poll_id)) optsByPoll.set(o.poll_id, []);
+      optsByPoll.get(o.poll_id).push(o);
+    }
+    const respByPoll = new Map();
+    for (const r of respsRes.rows) {
+      if (!respByPoll.has(r.poll_id)) respByPoll.set(r.poll_id, []);
+      respByPoll.get(r.poll_id).push(r);
     }
 
-    const closed = isPollEffectivelyClosed(poll);
-    const totalStudents = rosterIds.size;
-    return {
-      id: poll.id,
-      title: poll.title,
-      description: poll.description || '',
-      allowMultiple: Boolean(poll.allow_multiple),
-      status: poll.status,
-      isClosed: closed,
-      deadlinePassed: Boolean(poll.deadline && Date.parse(poll.deadline) <= Date.now()),
-      deadline: poll.deadline || null,
-      options: pOpts.map((o) => {
-        const c = counts[o.id] || 0;
-        const hasLimit = typeof o.option_limit === 'number' && o.option_limit > 0;
-        const obj = {
-          id: o.id,
-          label: o.label,
-          limit: hasLimit ? o.option_limit : null,
-          isFull: hasLimit && c >= o.option_limit && !mySet.has(o.id)
-        };
-        if (hasLimit) obj.spotsLeft = Math.max(0, o.option_limit - c);
-        if (isAdmin) obj.count = c;
-        return obj;
-      }),
-      myResponse: myResp
-        ? { optionIds: myResp.option_ids || [], submittedAt: myResp.submitted_at, updatedAt: myResp.updated_at }
-        : null,
-      summary: {
-        totalStudents,
-        polledCount: polledIds.size,
-        unpolledCount: Math.max(0, totalStudents - polledIds.size),
-        respondedCount: polledIds.size,
-        missingCount: Math.max(0, totalStudents - polledIds.size)
-      },
-      createdAt: poll.created_at,
-      updatedAt: poll.updated_at
-    };
-  });
+    const isAdmin = user.role === 'admin';
+    const serialized = pollsRes.rows.map((poll) => {
+      const pOpts = optsByPoll.get(poll.id) || [];
+      const pResps = respByPoll.get(poll.id) || [];
+      const myResp = pResps.find((r) => r.user_id === user.id) || null;
+      const mySet = new Set(myResp ? myResp.option_ids || [] : []);
+      const counts = {};
+      const polledIds = new Set();
 
-  serialized.sort((a, b) => {
-    const ac = a.isClosed ? 1 : 0;
-    const bc = b.isClosed ? 1 : 0;
-    if (ac !== bc) return ac - bc;
-    if (!ac && a.deadline && b.deadline) return Date.parse(a.deadline) - Date.parse(b.deadline);
-    return Date.parse(b.createdAt) - Date.parse(a.createdAt);
+      for (const r of pResps) {
+        if (!rosterIds.has(r.user_id)) continue;
+        polledIds.add(r.user_id);
+        for (const oid of r.option_ids || []) counts[oid] = (counts[oid] || 0) + 1;
+      }
+
+      const closed = isPollEffectivelyClosed(poll);
+      const totalStudents = rosterIds.size;
+      const deadlineIso = toIso(poll.deadline);
+      return {
+        id: poll.id,
+        title: poll.title,
+        description: poll.description || '',
+        allowMultiple: Boolean(poll.allow_multiple),
+        status: poll.status,
+        isClosed: closed,
+        deadlinePassed: Boolean(deadlineIso && Date.parse(deadlineIso) <= Date.now()),
+        deadline: deadlineIso,
+        options: pOpts.map((o) => {
+          const c = counts[o.id] || 0;
+          const hasLimit = typeof o.option_limit === 'number' && o.option_limit > 0;
+          const obj = {
+            id: o.id,
+            label: o.label,
+            limit: hasLimit ? o.option_limit : null,
+            isFull: hasLimit && c >= o.option_limit && !mySet.has(o.id)
+          };
+          if (hasLimit) obj.spotsLeft = Math.max(0, o.option_limit - c);
+          if (isAdmin) obj.count = c;
+          return obj;
+        }),
+        myResponse: myResp
+          ? { optionIds: myResp.option_ids || [], submittedAt: toIso(myResp.submitted_at), updatedAt: toIso(myResp.updated_at) }
+          : null,
+        summary: {
+          totalStudents,
+          polledCount: polledIds.size,
+          unpolledCount: Math.max(0, totalStudents - polledIds.size),
+          respondedCount: polledIds.size,
+          missingCount: Math.max(0, totalStudents - polledIds.size)
+        },
+        createdAt: toIso(poll.created_at),
+        updatedAt: toIso(poll.updated_at)
+      };
+    });
+
+    serialized.sort((a, b) => {
+      const ac = a.isClosed ? 1 : 0;
+      const bc = b.isClosed ? 1 : 0;
+      if (ac !== bc) return ac - bc;
+      if (!ac && a.deadline && b.deadline) return Date.parse(a.deadline) - Date.parse(b.deadline);
+      return Date.parse(b.createdAt) - Date.parse(a.createdAt);
+    });
+    return serialized;
   });
-  return serialized;
 }
 
-async function buildSinglePollForUser(env, tables, pollId, user) {
-  const all = await loadAllPollsForUser(env, tables, user);
+async function buildSinglePollForUser(env, T, pollId, user) {
+  const all = await loadAllPollsForUser(env, T, user);
   return all.find((p) => p.id === pollId) || null;
 }
 
-async function buildPollParticipants(env, tables, pollId, includeChoices) {
-  const [polls, options, responses, students] = await Promise.all([
-    sb(env, `${tables.polls}?id=eq.${encodeURIComponent(pollId)}&limit=1`),
-    sb(env, `${tables.options}?poll_id=eq.${encodeURIComponent(pollId)}&order=sort_order.asc`),
-    sb(env, `${tables.responses}?poll_id=eq.${encodeURIComponent(pollId)}`),
-    sb(env, `${tables.students}?select=id,reg_no,name&active=eq.true&in_roster=eq.true&order=reg_no.asc`)
-  ]);
-  if (!Array.isArray(polls) || polls.length === 0) return null;
-  const poll = polls[0];
-  const optMap = new Map((options || []).map((o) => [o.id, o]));
-  const respByUser = new Map();
-  const studentSet = new Set((students || []).map((s) => s.id));
-  const counts = {};
+async function buildPollParticipants(env, T, pollId, includeChoices) {
+  return withPg(env, async (client) => {
+    const [pollsRes, optsRes, respsRes, studentsRes] = await Promise.all([
+      client.query(`SELECT * FROM public.${T.polls} WHERE id = $1 LIMIT 1`, [pollId]),
+      client.query(`SELECT * FROM public.${T.options} WHERE poll_id = $1 ORDER BY sort_order ASC`, [pollId]),
+      client.query(`SELECT * FROM public.${T.responses} WHERE poll_id = $1`, [pollId]),
+      client.query(`SELECT id, reg_no, name FROM public.${T.students} WHERE active = true AND in_roster = true ORDER BY reg_no ASC`)
+    ]);
+    if (pollsRes.rows.length === 0) return null;
+    const poll = pollsRes.rows[0];
+    const optMap = new Map(optsRes.rows.map((o) => [o.id, o]));
+    const respByUser = new Map();
+    const studentSet = new Set(studentsRes.rows.map((s) => s.id));
+    const counts = {};
 
-  for (const r of responses || []) {
-    if (!studentSet.has(r.user_id)) continue;
-    respByUser.set(r.user_id, r);
-    for (const oid of r.option_ids || []) counts[oid] = (counts[oid] || 0) + 1;
-  }
-
-  const polled = [];
-  const unpolled = [];
-  for (const s of students || []) {
-    const r = respByUser.get(s.id);
-    if (r) {
-      const entry = { userId: s.id, regNo: s.reg_no, name: s.name, submittedAt: r.submitted_at, updatedAt: r.updated_at };
-      if (includeChoices) {
-        entry.optionIds = r.option_ids || [];
-        entry.optionLabels = (r.option_ids || []).map((id) => optMap.get(id)?.label || 'Removed option');
-      }
-      polled.push(entry);
-    } else {
-      unpolled.push({ userId: s.id, regNo: s.reg_no, name: s.name });
+    for (const r of respsRes.rows) {
+      if (!studentSet.has(r.user_id)) continue;
+      respByUser.set(r.user_id, r);
+      for (const oid of r.option_ids || []) counts[oid] = (counts[oid] || 0) + 1;
     }
-  }
 
-  const out = {
-    poll: {
-      id: poll.id,
-      title: poll.title,
-      description: poll.description || '',
-      allowMultiple: Boolean(poll.allow_multiple),
-      status: poll.status,
-      isClosed: isPollEffectivelyClosed(poll),
-      deadline: poll.deadline || null,
-      createdAt: poll.created_at,
-      updatedAt: poll.updated_at
-    },
-    totals: {
-      totalStudents: (students || []).length,
-      polledCount: polled.length,
-      unpolledCount: unpolled.length,
-      responseRate: (students || []).length > 0 ? Math.round((polled.length / students.length) * 100) : 0
-    },
-    includeChoices,
-    polled,
-    unpolled
-  };
+    const polled = [];
+    const unpolled = [];
+    for (const s of studentsRes.rows) {
+      const r = respByUser.get(s.id);
+      if (r) {
+        const entry = { userId: s.id, regNo: s.reg_no, name: s.name, submittedAt: toIso(r.submitted_at), updatedAt: toIso(r.updated_at) };
+        if (includeChoices) {
+          entry.optionIds = r.option_ids || [];
+          entry.optionLabels = (r.option_ids || []).map((id) => optMap.get(id)?.label || 'Removed option');
+        }
+        polled.push(entry);
+      } else {
+        unpolled.push({ userId: s.id, regNo: s.reg_no, name: s.name });
+      }
+    }
 
-  if (includeChoices) {
-    out.options = (options || []).map((o) => {
-      const count = counts[o.id] || 0;
-      const limit = typeof o.option_limit === 'number' && o.option_limit > 0 ? o.option_limit : null;
-      return {
-        id: o.id,
-        label: o.label,
-        limit,
-        count,
-        percentOfPolled: polled.length > 0 ? Math.round((count / polled.length) * 100) : 0,
-        isFull: limit !== null && count >= limit
-      };
-    });
-  }
-  return out;
+    const out = {
+      poll: {
+        id: poll.id,
+        title: poll.title,
+        description: poll.description || '',
+        allowMultiple: Boolean(poll.allow_multiple),
+        status: poll.status,
+        isClosed: isPollEffectivelyClosed(poll),
+        deadline: toIso(poll.deadline),
+        createdAt: toIso(poll.created_at),
+        updatedAt: toIso(poll.updated_at)
+      },
+      totals: {
+        totalStudents: studentsRes.rows.length,
+        polledCount: polled.length,
+        unpolledCount: unpolled.length,
+        responseRate: studentsRes.rows.length > 0 ? Math.round((polled.length / studentsRes.rows.length) * 100) : 0
+      },
+      includeChoices,
+      polled,
+      unpolled
+    };
+
+    if (includeChoices) {
+      out.options = optsRes.rows.map((o) => {
+        const count = counts[o.id] || 0;
+        const limit = typeof o.option_limit === 'number' && o.option_limit > 0 ? o.option_limit : null;
+        return {
+          id: o.id,
+          label: o.label,
+          limit,
+          count,
+          percentOfPolled: polled.length > 0 ? Math.round((count / polled.length) * 100) : 0,
+          isFull: limit !== null && count >= limit
+        };
+      });
+    }
+    return out;
+  });
 }
 
 function validatePollPayload(body, existingOptionIds = new Set()) {
@@ -626,25 +592,25 @@ export async function onRequest(context) {
   try {
     // Public health check
     if (method === 'GET' && pathname === '/api/health') {
-      const hasConfig = Boolean(env.SUPABASE_URL && (env.SUPABASE_SERVICE_ROLE_KEY || env.SUPABASE_SECRET_KEY));
-      if (!hasConfig) {
-        return json({ ok: false, mode: 'cloudflare', error: 'SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY is not set in Cloudflare Variables and Secrets.' }, 503);
+      if (!getConnectionString(env)) {
+        return json({
+          ok: false,
+          mode: 'postgresql',
+          error: 'DATABASE_URL (or Cloudflare Hyperdrive binding) is not set. Configure your PostgreSQL connection in Variables and Secrets.'
+        }, 503);
       }
       try {
-        const cls = await sb(env, 'classrooms?select=id&status=eq.approved');
+        const row = await queryOne(env, "SELECT count(*)::int AS count FROM public.classrooms WHERE status = 'approved'");
         return json({
           ok: true,
-          mode: 'cloudflare-supabase-isolated',
-          classrooms: Array.isArray(cls) ? cls.length : 0
+          mode: 'postgresql-isolated',
+          classrooms: row ? row.count : 0
         });
       } catch (err) {
-        if (err && err.pgCode === 'PGRST205') {
-          return json({ ok: false, mode: 'cloudflare', error: 'Database tables not created yet. Run supabase/schema.sql in Supabase SQL Editor.' }, 503);
+        if (err && err.code === '42P01') {
+          return json({ ok: false, mode: 'postgresql', error: 'Database tables not created yet. Run postgres/schema.sql in pgAdmin.' }, 503);
         }
-        if (err && err.pgCode === '42501') {
-          return json({ ok: false, mode: 'cloudflare', error: 'Database permission denied for service_role. Run supabase/schema.sql.' }, 503);
-        }
-        return json({ ok: false, mode: 'cloudflare', error: 'Supabase connection failed. Check SUPABASE_URL and secret key.' }, 502);
+        return json({ ok: false, mode: 'postgresql', error: 'Could not connect to PostgreSQL. Check DATABASE_URL or Hyperdrive.' }, 502);
       }
     }
 
@@ -657,16 +623,11 @@ export async function onRequest(context) {
         return json({ error: 'This classroom invite link is invalid or expired.' }, 404);
       }
       return json({
-        classroom: {
-          id: cls.id,
-          name: cls.name,
-          section: cls.section || '',
-          code: cls.code
-        }
+        classroom: { id: cls.id, name: cls.name, section: cls.section || '', code: cls.code }
       });
     }
 
-    // Public: student self-signup via classroom invite link (writes directly into THAT classroom's own table!)
+    // Public: student self-signup directly into that classroom's own PostgreSQL table
     if (joinInfoMatch && method === 'POST') {
       const token = decodeURIComponent(joinInfoMatch[1]);
       const cls = await getClassroomByJoinToken(env, token);
@@ -684,7 +645,6 @@ export async function onRequest(context) {
       if (normalizeRegNo(password) === regNo) {
         return json({ error: 'Please choose a password different from your Register Number.' }, 400);
       }
-
       if (await lookupAuthDirectory(env, regNo)) {
         return json({ error: `Register Number "${regNo}" is already registered. Please sign in instead.` }, 409);
       }
@@ -693,37 +653,36 @@ export async function onRequest(context) {
       const userId = genId('usr');
       const passwordHash = await hashPassword(password);
 
-      const inserted = await sbWithRetry(env, T.students, {
-        method: 'POST',
-        headers: { Prefer: 'return=representation' },
-        body: {
-          id: userId,
-          reg_no: regNo,
-          aliases: [],
-          name,
-          role: 'student',
-          is_super_admin: false,
-          in_roster: true,
-          active: true,
-          password_hash: passwordHash,
-          must_change_password: false
+      const inserted = await withPg(env, async (client) => {
+        await client.query('BEGIN');
+        try {
+          const uRes = await client.query(
+            `INSERT INTO public.${T.students} (id, reg_no, aliases, name, role, is_super_admin, in_roster, active, password_hash, must_change_password)
+             VALUES ($1, $2, '{}', $3, 'student', false, true, true, $4, false)
+             RETURNING *`,
+            [userId, regNo, name, passwordHash]
+          );
+          await client.query(
+            'INSERT INTO public.auth_directory (login_id, classroom_id, user_id) VALUES ($1, $2, $3)',
+            [regNo, cls.id, userId]
+          );
+          await client.query('COMMIT');
+          return uRes.rows[0];
+        } catch (e) {
+          await client.query('ROLLBACK');
+          throw e;
         }
-      });
-
-      await sb(env, 'auth_directory', {
-        method: 'POST',
-        body: { login_id: regNo, classroom_id: cls.id, user_id: userId }
       });
 
       const cookie = await createSessionCookie(env, request, cls.id, userId);
       return json({
         ok: true,
-        user: sanitizeUserSelf(inserted[0], cls),
+        user: sanitizeUserSelf(inserted, cls),
         message: `Welcome to ${cls.name}!`
       }, 201, { 'Set-Cookie': cookie });
     }
 
-    // Public: request a new classroom (creates pending entry; tables provisioned upon SURYA V M approval!)
+    // Public: request a new classroom (stored pending; 4 isolated tables created on SURYA V M approval!)
     if (method === 'POST' && pathname === '/api/classrooms/request') {
       const body = await readJson(request);
       const name = typeof body.name === 'string' ? body.name.trim() : '';
@@ -742,15 +701,19 @@ export async function onRequest(context) {
         return json({ error: `Login ID "${adminRegNo}" is already registered. Choose another ID.` }, 409);
       }
 
-      const pendingClash = await sb(env, `classrooms?requested_by_reg_no=eq.${encodeURIComponent(adminRegNo)}&status=eq.pending&limit=1`);
-      if (Array.isArray(pendingClash) && pendingClash.length > 0) {
+      const pendingClash = await queryOne(
+        env,
+        "SELECT id FROM public.classrooms WHERE requested_by_reg_no = $1 AND status = 'pending' LIMIT 1",
+        [adminRegNo]
+      );
+      if (pendingClash) {
         return json({ error: `There is already a pending classroom request with ID "${adminRegNo}".` }, 409);
       }
 
       const classroomId = genId('cls');
       let code = slugCode(name, section);
-      const existingCode = await sb(env, `classrooms?code=eq.${encodeURIComponent(code)}&limit=1`);
-      if (Array.isArray(existingCode) && existingCode.length > 0) {
+      const existingCode = await queryOne(env, 'SELECT id FROM public.classrooms WHERE code = $1 LIMIT 1', [code]);
+      if (existingCode) {
         code = `${code.slice(0, 26)}-${classroomId.slice(-4).toUpperCase()}`;
       }
 
@@ -758,29 +721,21 @@ export async function onRequest(context) {
       const joinToken = makeJoinToken();
       const pendingHash = await hashPassword(password);
 
-      await sb(env, 'classrooms', {
-        method: 'POST',
-        body: {
-          id: classroomId,
-          name,
-          section,
-          code,
-          join_token: joinToken,
-          table_prefix: tablePrefix,
-          status: 'pending',
-          requested_by_name: adminName,
-          requested_by_reg_no: adminRegNo,
-          pending_admin_password_hash: pendingHash
-        }
-      });
+      await query(
+        env,
+        `INSERT INTO public.classrooms
+         (id, name, section, code, join_token, table_prefix, status, requested_by_name, requested_by_reg_no, pending_admin_password_hash)
+         VALUES ($1, $2, $3, $4, $5, $6, 'pending', $7, $8, $9)`,
+        [classroomId, name, section, code, joinToken, tablePrefix, adminName, adminRegNo, pendingHash]
+      );
 
       return json({
         ok: true,
-        message: `Classroom "${name}" requested! Once SURYA V M (BAM057) approves it, its own separate database tables will be created and you can sign in with "${adminRegNo}".`
+        message: `Classroom "${name}" requested! Once SURYA V M (BAM057) approves it, its own separate PostgreSQL tables will be created and you can sign in with "${adminRegNo}".`
       }, 201);
     }
 
-    // Login (looks up classroom & user via auth_directory, then authenticates against that classroom's own table!)
+    // Login
     if (method === 'POST' && pathname === '/api/auth/login') {
       const body = await readJson(request);
       const regNo = normalizeRegNo(body.regNo || body.username || '');
@@ -790,13 +745,13 @@ export async function onRequest(context) {
 
       const dir = await lookupAuthDirectory(env, regNo);
       if (!dir) {
-        const pending = await sb(env, `classrooms?requested_by_reg_no=eq.${encodeURIComponent(regNo)}&limit=1`);
-        if (Array.isArray(pending) && pending.length > 0) {
-          if (pending[0].status === 'pending') {
-            return json({ error: `Classroom "${pending[0].name}" is waiting for approval from SURYA V M (BAM057).` }, 403);
+        const pending = await queryOne(env, 'SELECT name, status FROM public.classrooms WHERE requested_by_reg_no = $1 LIMIT 1', [regNo]);
+        if (pending) {
+          if (pending.status === 'pending') {
+            return json({ error: `Classroom "${pending.name}" is waiting for approval from SURYA V M (BAM057).` }, 403);
           }
-          if (pending[0].status === 'rejected') {
-            return json({ error: `Classroom request "${pending[0].name}" was not approved.` }, 403);
+          if (pending.status === 'rejected') {
+            return json({ error: `Classroom request "${pending.name}" was not approved.` }, 403);
           }
         }
         return json({ error: 'Register Number or password is incorrect.' }, 401);
@@ -804,18 +759,15 @@ export async function onRequest(context) {
 
       const classroom = await getClassroomById(env, dir.classroom_id);
       if (!classroom || classroom.status === 'pending') {
-        return json({ error: `This classroom is waiting for approval from SURYA V M (BAM057).` }, 403);
+        return json({ error: 'This classroom is waiting for approval from SURYA V M (BAM057).' }, 403);
       }
       if (classroom.status === 'rejected') {
         return json({ error: 'This classroom request was not approved.' }, 403);
       }
 
       const T = tableNames(classroom.table_prefix);
-      const users = await sb(env, `${T.students}?id=eq.${encodeURIComponent(dir.user_id)}&limit=1`);
-      if (!Array.isArray(users) || users.length === 0) {
-        return json({ error: 'Register Number or password is incorrect.' }, 401);
-      }
-      const user = users[0];
+      const user = await queryOne(env, `SELECT * FROM public.${T.students} WHERE id = $1 LIMIT 1`, [dir.user_id]);
+      if (!user) return json({ error: 'Register Number or password is incorrect.' }, 401);
       if (!user.active) return json({ error: 'This account is inactive. Contact your classroom admin.' }, 403);
 
       let ok = false;
@@ -854,13 +806,13 @@ export async function onRequest(context) {
       if (token) {
         try {
           const tokenHash = await sha256Hex(token);
-          await sb(env, `sessions?token_hash=eq.${encodeURIComponent(tokenHash)}`, { method: 'DELETE' });
+          await query(env, 'DELETE FROM public.sessions WHERE token_hash = $1', [tokenHash]);
         } catch { /* ignore */ }
       }
       return json({ ok: true }, 200, { 'Set-Cookie': buildSessionCookie(request, '', 0) });
     }
 
-    // All routes below require authentication
+    // Authenticated routes below
     const auth = await getSession(env, request);
     if (!auth) return json({ error: 'Please sign in to continue.' }, 401);
     const { user, classroom, tables: T, tokenHash } = auth;
@@ -869,11 +821,10 @@ export async function onRequest(context) {
     if (method === 'GET' && pathname === '/api/auth/me') {
       return json({
         user: sanitizeUserSelf(user, classroom),
-        sessionExpiresAt: auth.session.expires_at
+        sessionExpiresAt: toIso(auth.session.expires_at)
       });
     }
 
-    // Mandatory password popup right after first/reset login
     if (method === 'POST' && pathname === '/api/auth/set-initial-password') {
       if (!mustChange) return json({ error: 'Password is already set. Use Change password in Account.' }, 400);
       const body = await readJson(request);
@@ -882,46 +833,42 @@ export async function onRequest(context) {
       if (errMsg) return json({ error: errMsg }, 400);
 
       const passwordHash = await hashPassword(newPassword);
-      const updated = await sb(env, `${T.students}?id=eq.${encodeURIComponent(user.id)}`, {
-        method: 'PATCH',
-        headers: { Prefer: 'return=representation' },
-        body: { password_hash: passwordHash, must_change_password: false, updated_at: new Date().toISOString() }
-      });
+      const updated = await queryOne(
+        env,
+        `UPDATE public.${T.students} SET password_hash = $1, must_change_password = false, updated_at = now() WHERE id = $2 RETURNING *`,
+        [passwordHash, user.id]
+      );
       await revokeUserSessions(env, classroom.id, user.id, tokenHash);
-      return json({ ok: true, user: sanitizeUserSelf(updated[0], classroom), message: 'Password updated! Welcome to ClassPoll.' });
+      return json({ ok: true, user: sanitizeUserSelf(updated, classroom), message: 'Password updated! Welcome to LostPoll.' });
     }
 
     if (mustChange) {
       return json({ error: 'Please set a new password before continuing.', code: 'PASSWORD_CHANGE_REQUIRED' }, 403);
     }
 
-    // Optional later password change
     if (method === 'POST' && pathname === '/api/auth/change-password') {
       const body = await readJson(request);
-      const currentPassword = typeof body.currentPassword === 'string' ? body.currentPassword : '';
-      const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
-      const ok = await verifyPassword(currentPassword, user.password_hash);
+      const ok = await verifyPassword(typeof body.currentPassword === 'string' ? body.currentPassword : '', user.password_hash);
       if (!ok) return json({ error: 'Your current password is incorrect.' }, 400);
+      const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
       const errMsg = validateNewPassword(newPassword, user, env);
       if (errMsg) return json({ error: errMsg }, 400);
 
       const passwordHash = await hashPassword(newPassword);
-      const updated = await sb(env, `${T.students}?id=eq.${encodeURIComponent(user.id)}`, {
-        method: 'PATCH',
-        headers: { Prefer: 'return=representation' },
-        body: { password_hash: passwordHash, must_change_password: false, updated_at: new Date().toISOString() }
-      });
+      const updated = await queryOne(
+        env,
+        `UPDATE public.${T.students} SET password_hash = $1, must_change_password = false, updated_at = now() WHERE id = $2 RETURNING *`,
+        [passwordHash, user.id]
+      );
       await revokeUserSessions(env, classroom.id, user.id, tokenHash);
-      return json({ ok: true, user: sanitizeUserSelf(updated[0], classroom), message: 'Password updated successfully.' });
+      return json({ ok: true, user: sanitizeUserSelf(updated, classroom), message: 'Password updated successfully.' });
     }
 
-    // List polls in this classroom's own table
     if (method === 'GET' && pathname === '/api/polls') {
       const polls = await loadAllPollsForUser(env, T, user);
       return json({ polls });
     }
 
-    // Separate Polled & Unpolled lists (scoped to this classroom's own tables!)
     const partMatch = pathname.match(/^\/api\/polls\/([^/]+)\/participants$/);
     if (partMatch && method === 'GET') {
       const pollId = decodeURIComponent(partMatch[1]);
@@ -930,21 +877,17 @@ export async function onRequest(context) {
       return json(data);
     }
 
-    // Atomic vote submission RPC on this classroom's own tables
     const respMatch = pathname.match(/^\/api\/polls\/([^/]+)\/respond$/);
     if (respMatch && method === 'POST') {
       const pollId = decodeURIComponent(respMatch[1]);
       const body = await readJson(request);
       const rawIds = Array.isArray(body.optionIds) ? body.optionIds : body.optionId ? [body.optionId] : [];
-      const rpcRes = await sb(env, 'rpc/submit_classroom_poll_response', {
-        method: 'POST',
-        body: {
-          p_prefix: classroom.table_prefix,
-          p_poll_id: pollId,
-          p_user_id: user.id,
-          p_option_ids: rawIds
-        }
-      });
+      const row = await queryOne(
+        env,
+        'SELECT public.submit_classroom_poll_response($1, $2, $3, $4::text[]) AS res',
+        [classroom.table_prefix, pollId, user.id, rawIds]
+      );
+      const rpcRes = row && row.res;
       if (!rpcRes || !rpcRes.ok) {
         return json({ error: (rpcRes && rpcRes.error) || 'Could not submit response.' }, (rpcRes && rpcRes.status) || 400);
       }
@@ -952,19 +895,18 @@ export async function onRequest(context) {
       return json({ ok: true, poll, message: rpcRes.message || 'Your response has been recorded!' });
     }
 
-    // Clear own response before poll closes
     if (respMatch && method === 'DELETE') {
       const pollId = decodeURIComponent(respMatch[1]);
-      const polls = await sb(env, `${T.polls}?id=eq.${encodeURIComponent(pollId)}&limit=1`);
-      if (!Array.isArray(polls) || polls.length === 0) return json({ error: 'Poll not found.' }, 404);
-      if (isPollEffectivelyClosed(polls[0])) return json({ error: 'This poll is closed.' }, 409);
-      await sb(env, `${T.responses}?poll_id=eq.${encodeURIComponent(pollId)}&user_id=eq.${encodeURIComponent(user.id)}`, { method: 'DELETE' });
+      const p = await queryOne(env, `SELECT * FROM public.${T.polls} WHERE id = $1 LIMIT 1`, [pollId]);
+      if (!p) return json({ error: 'Poll not found.' }, 404);
+      if (isPollEffectivelyClosed(p)) return json({ error: 'This poll is closed.' }, 409);
+      await query(env, `DELETE FROM public.${T.responses} WHERE poll_id = $1 AND user_id = $2`, [pollId, user.id]);
       const poll = await buildSinglePollForUser(env, T, pollId, user);
       return json({ ok: true, poll, message: 'Your response was removed.' });
     }
 
     // -----------------------------------------------------------------------
-    // Super Admin routes (SURYA V M / BAM057 ONLY — creates separate tables on approve!)
+    // Super Admin routes (SURYA V M / BAM057 ONLY)
     // -----------------------------------------------------------------------
     if (pathname.startsWith('/api/super/')) {
       if (!user.is_super_admin) {
@@ -972,40 +914,43 @@ export async function onRequest(context) {
       }
 
       if (method === 'GET' && pathname === '/api/super/classrooms') {
-        const classrooms = await sb(env, 'classrooms?select=*&order=created_at.desc');
-        const list = [];
-        for (const c of classrooms || []) {
-          let studentCount = 0;
-          let pollCount = 0;
-          if (c.status === 'approved' && SAFE_PREFIX_RE.test(c.table_prefix)) {
-            const ct = tableNames(c.table_prefix);
-            try {
-              const [sRows, pRows] = await Promise.all([
-                sb(env, `${ct.students}?select=id&in_roster=eq.true&active=eq.true`),
-                sb(env, `${ct.polls}?select=id`)
-              ]);
-              studentCount = Array.isArray(sRows) ? sRows.length : 0;
-              pollCount = Array.isArray(pRows) ? pRows.length : 0;
-            } catch { /* ignore if not yet provisioned */ }
+        const list = await withPg(env, async (client) => {
+          const cRes = await client.query('SELECT * FROM public.classrooms ORDER BY created_at DESC');
+          const out = [];
+          for (const c of cRes.rows) {
+            let studentCount = 0;
+            let pollCount = 0;
+            if (c.status === 'approved' && SAFE_PREFIX_RE.test(c.table_prefix)) {
+              const ct = tableNames(c.table_prefix);
+              try {
+                const [sRes, pRes] = await Promise.all([
+                  client.query(`SELECT count(*)::int AS cnt FROM public.${ct.students} WHERE in_roster = true AND active = true`),
+                  client.query(`SELECT count(*)::int AS cnt FROM public.${ct.polls}`)
+                ]);
+                studentCount = sRes.rows[0].cnt;
+                pollCount = pRes.rows[0].cnt;
+              } catch { /* ignore if table missing */ }
+            }
+            out.push({
+              id: c.id,
+              name: c.name,
+              section: c.section || '',
+              code: c.code,
+              tablePrefix: c.table_prefix,
+              joinToken: c.join_token,
+              status: c.status,
+              requestedByName: c.requested_by_name,
+              requestedByRegNo: c.requested_by_reg_no,
+              studentCount,
+              pollCount,
+              createdAt: toIso(c.created_at),
+              approvedAt: toIso(c.approved_at)
+            });
           }
-          list.push({
-            id: c.id,
-            name: c.name,
-            section: c.section || '',
-            code: c.code,
-            tablePrefix: c.table_prefix,
-            joinToken: c.join_token,
-            status: c.status,
-            requestedByName: c.requested_by_name,
-            requestedByRegNo: c.requested_by_reg_no,
-            studentCount,
-            pollCount,
-            createdAt: c.created_at,
-            approvedAt: c.approved_at
-          });
-        }
-        const statusOrder = { pending: 0, approved: 1, rejected: 2 };
-        list.sort((a, b) => (statusOrder[a.status] ?? 9) - (statusOrder[b.status] ?? 9));
+          const order = { pending: 0, approved: 1, rejected: 2 };
+          out.sort((a, b) => (order[a.status] ?? 9) - (order[b.status] ?? 9));
+          return out;
+        });
         return json({ classrooms: list });
       }
 
@@ -1023,61 +968,18 @@ export async function onRequest(context) {
         if (!cls) return json({ error: 'Classroom not found.' }, 404);
 
         if (decision === 'approved') {
-          // 1. Provision 4 brand-new dedicated physical PostgreSQL tables!
-          const prov = await sb(env, 'rpc/provision_classroom_tables', {
-            method: 'POST',
-            body: { p_prefix: cls.table_prefix }
-          });
-          if (!prov || !prov.ok) {
-            return json({ error: (prov && prov.error) || 'Could not create classroom tables.' }, 500);
+          const row = await queryOne(env, 'SELECT public.approve_classroom($1, $2) AS res', [classroomId, user.reg_no]);
+          const res = row && row.res;
+          if (!res || !res.ok) {
+            return json({ error: (res && res.error) || 'Could not approve classroom.' }, 500);
           }
-
-          // 2. Seed creator admin inside their brand-new classroom table (if not already present)
-          const ct = tableNames(cls.table_prefix);
-          const existingDir = await lookupAuthDirectory(env, cls.requested_by_reg_no);
-          if (!existingDir && cls.requested_by_reg_no) {
-            const adminId = genId('usr');
-            await sbWithRetry(env, ct.students, {
-              method: 'POST',
-              body: {
-                id: adminId,
-                reg_no: cls.requested_by_reg_no,
-                aliases: [],
-                name: cls.requested_by_name || cls.requested_by_reg_no,
-                role: 'admin',
-                is_super_admin: false,
-                in_roster: false,
-                active: true,
-                password_hash: cls.pending_admin_password_hash || null,
-                must_change_password: !cls.pending_admin_password_hash
-              }
-            });
-            await sb(env, 'auth_directory', {
-              method: 'POST',
-              body: { login_id: cls.requested_by_reg_no, classroom_id: cls.id, user_id: adminId }
-            });
-          }
-
-          await sb(env, `classrooms?id=eq.${encodeURIComponent(classroomId)}`, {
-            method: 'PATCH',
-            body: {
-              status: 'approved',
-              pending_admin_password_hash: null,
-              approved_by: user.reg_no,
-              approved_at: new Date().toISOString(),
-              updated_at: new Date().toISOString()
-            }
-          });
           return json({
             ok: true,
             status: 'approved',
-            message: `Approved "${cls.name}" with its own separate tables (${cls.table_prefix}_*). Its admin can now sign in and share the invite link!`
+            message: `Approved "${cls.name}" with its own separate PostgreSQL tables (${cls.table_prefix}_*).`
           });
         } else {
-          await sb(env, `classrooms?id=eq.${encodeURIComponent(classroomId)}`, {
-            method: 'PATCH',
-            body: { status: 'rejected', updated_at: new Date().toISOString() }
-          });
+          await query(env, "UPDATE public.classrooms SET status = 'rejected', updated_at = now() WHERE id = $1", [classroomId]);
           return json({ ok: true, status: 'rejected', message: `Classroom "${cls.name}" deactivated.` });
         }
       }
@@ -1086,20 +988,16 @@ export async function onRequest(context) {
     }
 
     // -----------------------------------------------------------------------
-    // Admin-only routes (operate strictly on THIS classroom's own 4 tables!)
+    // Admin routes (isolated strictly to THIS classroom's 4 PostgreSQL tables)
     // -----------------------------------------------------------------------
     if (pathname.startsWith('/api/admin/')) {
       if (user.role !== 'admin') {
         return json({ error: 'Only classroom admins can perform this action.' }, 403);
       }
 
-      // Regenerate Student Invite / Join Link token
       if (method === 'POST' && pathname === '/api/admin/invite/regenerate') {
         const nextToken = makeJoinToken();
-        await sb(env, `classrooms?id=eq.${encodeURIComponent(classroom.id)}`, {
-          method: 'PATCH',
-          body: { join_token: nextToken, updated_at: new Date().toISOString() }
-        });
+        await query(env, 'UPDATE public.classrooms SET join_token = $1, updated_at = now() WHERE id = $2', [nextToken, classroom.id]);
         return json({ ok: true, joinToken: nextToken, message: 'Invite link regenerated! Previous link is now invalid.' });
       }
 
@@ -1108,24 +1006,25 @@ export async function onRequest(context) {
         const val = validatePollPayload(body);
         if (val.error) return json({ error: val.error }, 400);
         const pollId = genId('poll');
-        const nowIso = new Date().toISOString();
-        await sb(env, T.polls, {
-          method: 'POST',
-          body: {
-            id: pollId,
-            title: val.value.title,
-            description: val.value.description,
-            allow_multiple: val.value.allow_multiple,
-            status: 'open',
-            deadline: val.value.deadline,
-            created_by: user.id,
-            created_at: nowIso,
-            updated_at: nowIso
+        await withPg(env, async (client) => {
+          await client.query('BEGIN');
+          try {
+            await client.query(
+              `INSERT INTO public.${T.polls} (id, title, description, allow_multiple, status, deadline, created_by)
+               VALUES ($1, $2, $3, $4, 'open', $5, $6)`,
+              [pollId, val.value.title, val.value.description, val.value.allow_multiple, val.value.deadline, user.id]
+            );
+            for (const o of val.value.options) {
+              await client.query(
+                `INSERT INTO public.${T.options} (id, poll_id, label, option_limit, sort_order) VALUES ($1, $2, $3, $4, $5)`,
+                [o.id, pollId, o.label, o.option_limit, o.sort_order]
+              );
+            }
+            await client.query('COMMIT');
+          } catch (e) {
+            await client.query('ROLLBACK');
+            throw e;
           }
-        });
-        await sb(env, T.options, {
-          method: 'POST',
-          body: val.value.options.map((o) => ({ ...o, poll_id: pollId }))
         });
         const poll = await buildSinglePollForUser(env, T, pollId, user);
         return json({ poll }, 201);
@@ -1134,67 +1033,80 @@ export async function onRequest(context) {
       const adminPollMatch = pathname.match(/^\/api\/admin\/polls\/([^/]+)$/);
       if (adminPollMatch && method === 'PUT') {
         const pollId = decodeURIComponent(adminPollMatch[1]);
-        const existingPolls = await sb(env, `${T.polls}?id=eq.${encodeURIComponent(pollId)}&limit=1`);
-        if (!Array.isArray(existingPolls) || existingPolls.length === 0) return json({ error: 'Poll not found.' }, 404);
-        const existingOpts = await sb(env, `${T.options}?poll_id=eq.${encodeURIComponent(pollId)}`);
-        const existingOptIds = new Set((existingOpts || []).map((o) => o.id));
-
         const body = await readJson(request);
-        const val = validatePollPayload(body, existingOptIds);
+        const existingPoll = await queryOne(env, `SELECT * FROM public.${T.polls} WHERE id = $1 LIMIT 1`, [pollId]);
+        if (!existingPoll) return json({ error: 'Poll not found.' }, 404);
+        const existingOpts = await queryAll(env, `SELECT id FROM public.${T.options} WHERE poll_id = $1`, [pollId]);
+        const existingIds = new Set(existingOpts.map((o) => o.id));
+        const val = validatePollPayload(body, existingIds);
         if (val.error) return json({ error: val.error }, 400);
 
-        await sb(env, `${T.polls}?id=eq.${encodeURIComponent(pollId)}`, {
-          method: 'PATCH',
-          body: {
-            title: val.value.title,
-            description: val.value.description,
-            allow_multiple: val.value.allow_multiple,
-            deadline: val.value.deadline,
-            updated_at: new Date().toISOString()
+        const nextIds = new Set(val.value.options.map((o) => o.id));
+        await withPg(env, async (client) => {
+          await client.query('BEGIN');
+          try {
+            await client.query(
+              `UPDATE public.${T.polls} SET title = $1, description = $2, allow_multiple = $3, deadline = $4, updated_at = now() WHERE id = $5`,
+              [val.value.title, val.value.description, val.value.allow_multiple, val.value.deadline, pollId]
+            );
+            for (const o of val.value.options) {
+              if (existingIds.has(o.id)) {
+                await client.query(
+                  `UPDATE public.${T.options} SET label = $1, option_limit = $2, sort_order = $3 WHERE id = $4 AND poll_id = $5`,
+                  [o.label, o.option_limit, o.sort_order, o.id, pollId]
+                );
+              } else {
+                await client.query(
+                  `INSERT INTO public.${T.options} (id, poll_id, label, option_limit, sort_order) VALUES ($1, $2, $3, $4, $5)`,
+                  [o.id, pollId, o.label, o.option_limit, o.sort_order]
+                );
+              }
+            }
+            for (const oldId of existingIds) {
+              if (!nextIds.has(oldId)) {
+                await client.query(`DELETE FROM public.${T.options} WHERE id = $1 AND poll_id = $2`, [oldId, pollId]);
+              }
+            }
+            const respsRes = await client.query(`SELECT id, option_ids FROM public.${T.responses} WHERE poll_id = $1`, [pollId]);
+            for (const r of respsRes.rows) {
+              const filtered = (r.option_ids || []).filter((id) => nextIds.has(id));
+              if (filtered.length === 0) {
+                await client.query(`DELETE FROM public.${T.responses} WHERE id = $1`, [r.id]);
+              } else if (filtered.length !== (r.option_ids || []).length) {
+                await client.query(`UPDATE public.${T.responses} SET option_ids = $1::text[] WHERE id = $2`, [filtered, r.id]);
+              }
+            }
+            await client.query('COMMIT');
+          } catch (e) {
+            await client.query('ROLLBACK');
+            throw e;
           }
         });
-
-        const newOptIds = new Set(val.value.options.map((o) => o.id));
-        const removedIds = [...existingOptIds].filter((id) => !newOptIds.has(id));
-        await sb(env, T.options, {
-          method: 'POST',
-          headers: { Prefer: 'resolution=merge-duplicates' },
-          body: val.value.options.map((o) => ({ ...o, poll_id: pollId }))
-        });
-        for (const remId of removedIds) {
-          await sb(env, `${T.options}?id=eq.${encodeURIComponent(remId)}&poll_id=eq.${encodeURIComponent(pollId)}`, { method: 'DELETE' });
-        }
-        if (removedIds.length > 0) {
-          const resps = await sb(env, `${T.responses}?poll_id=eq.${encodeURIComponent(pollId)}`);
-          for (const r of resps || []) {
-            const filtered = (r.option_ids || []).filter((id) => newOptIds.has(id));
-            if (filtered.length === (r.option_ids || []).length) continue;
-            if (filtered.length === 0) await sb(env, `${T.responses}?id=eq.${encodeURIComponent(r.id)}`, { method: 'DELETE' });
-            else await sb(env, `${T.responses}?id=eq.${encodeURIComponent(r.id)}`, { method: 'PATCH', body: { option_ids: filtered } });
-          }
-        }
         const poll = await buildSinglePollForUser(env, T, pollId, user);
         return json({ poll });
       }
 
       if (adminPollMatch && method === 'DELETE') {
         const pollId = decodeURIComponent(adminPollMatch[1]);
-        await sb(env, `${T.polls}?id=eq.${encodeURIComponent(pollId)}`, { method: 'DELETE' });
+        await query(env, `DELETE FROM public.${T.polls} WHERE id = $1`, [pollId]);
         return json({ ok: true });
       }
 
       const statusMatch = pathname.match(/^\/api\/admin\/polls\/([^/]+)\/status$/);
       if (statusMatch && method === 'POST') {
         const pollId = decodeURIComponent(statusMatch[1]);
-        const existingPolls = await sb(env, `${T.polls}?id=eq.${encodeURIComponent(pollId)}&limit=1`);
-        if (!Array.isArray(existingPolls) || existingPolls.length === 0) return json({ error: 'Poll not found.' }, 404);
+        const existing = await queryOne(env, `SELECT * FROM public.${T.polls} WHERE id = $1 LIMIT 1`, [pollId]);
+        if (!existing) return json({ error: 'Poll not found.' }, 404);
         const body = await readJson(request);
         if (body.status !== 'open' && body.status !== 'closed') return json({ error: 'Invalid status.' }, 400);
-        const patch = { status: body.status, updated_at: new Date().toISOString() };
-        if (body.status === 'open' && existingPolls[0].deadline && Date.parse(existingPolls[0].deadline) <= Date.now()) {
-          patch.deadline = null;
-        }
-        await sb(env, `${T.polls}?id=eq.${encodeURIComponent(pollId)}`, { method: 'PATCH', body: patch });
+        const clearDeadline = body.status === 'open' && existing.deadline && Date.parse(toIso(existing.deadline)) <= Date.now();
+        await query(
+          env,
+          clearDeadline
+            ? `UPDATE public.${T.polls} SET status = $1, deadline = NULL, updated_at = now() WHERE id = $2`
+            : `UPDATE public.${T.polls} SET status = $1, updated_at = now() WHERE id = $2`,
+          [body.status, pollId]
+        );
         const poll = await buildSinglePollForUser(env, T, pollId, user);
         return json({ poll });
       }
@@ -1219,8 +1131,8 @@ export async function onRequest(context) {
       }
 
       if (method === 'GET' && pathname === '/api/admin/students') {
-        const rows = await sb(env, `${T.students}?select=*&order=in_roster.asc,reg_no.asc`);
-        return json({ students: (rows || []).map((r) => sanitizeUserAdmin(r, classroom.id)) });
+        const rows = await queryAll(env, `SELECT * FROM public.${T.students} ORDER BY in_roster ASC, reg_no ASC`);
+        return json({ students: rows.map((r) => sanitizeUserAdmin(r, classroom.id)) });
       }
 
       if (method === 'POST' && pathname === '/api/admin/students') {
@@ -1244,24 +1156,23 @@ export async function onRequest(context) {
         }
 
         const newId = genId('usr');
-        const inserted = await sb(env, T.students, {
-          method: 'POST',
-          headers: { Prefer: 'return=representation' },
-          body: {
-            id: newId,
-            reg_no: regNo,
-            aliases: [],
-            name,
-            role,
-            is_super_admin: false,
-            in_roster: inRoster,
-            active: true,
-            password_hash: passwordHash,
-            must_change_password: mustChangePassword
+        const inserted = await withPg(env, async (client) => {
+          await client.query('BEGIN');
+          try {
+            const uRes = await client.query(
+              `INSERT INTO public.${T.students} (id, reg_no, aliases, name, role, is_super_admin, in_roster, active, password_hash, must_change_password)
+               VALUES ($1, $2, '{}', $3, $4, false, $5, true, $6, $7) RETURNING *`,
+              [newId, regNo, name, role, inRoster, passwordHash, mustChangePassword]
+            );
+            await client.query('INSERT INTO public.auth_directory (login_id, classroom_id, user_id) VALUES ($1, $2, $3)', [regNo, classroom.id, newId]);
+            await client.query('COMMIT');
+            return uRes.rows[0];
+          } catch (e) {
+            await client.query('ROLLBACK');
+            throw e;
           }
         });
-        await sb(env, 'auth_directory', { method: 'POST', body: { login_id: regNo, classroom_id: classroom.id, user_id: newId } });
-        return json({ student: sanitizeUserAdmin(inserted[0], classroom.id) }, 201);
+        return json({ student: sanitizeUserAdmin(inserted, classroom.id) }, 201);
       }
 
       if (method === 'POST' && pathname === '/api/admin/students/bulk') {
@@ -1270,49 +1181,54 @@ export async function onRequest(context) {
         if (lines.length === 0) return json({ error: 'Paste at least one line: RegisterNumber, Name' }, 400);
         if (lines.length > 500) return json({ error: 'You can import up to 500 students at a time.' }, 400);
 
-        const existingRows = await sb(env, 'auth_directory?select=login_id');
-        const existingSet = new Set((existingRows || []).map((r) => r.login_id));
+        const result = await withPg(env, async (client) => {
+          const existingRows = await client.query('SELECT login_id FROM public.auth_directory');
+          const existingSet = new Set(existingRows.rows.map((r) => r.login_id));
+          let added = 0;
+          let skipped = 0;
+          const errors = [];
 
-        const toInsert = [];
-        const dirInsert = [];
-        let skipped = 0;
-        const errors = [];
-        lines.forEach((line, idx) => {
-          if (idx === 0 && /^register/i.test(line)) return;
-          let parts;
-          if (/[,;\t]/.test(line)) parts = line.split(/[,;\t]/).map((p) => p.trim().replace(/^["']|["']$/g, ''));
-          else {
-            const m = line.match(/^(\S+)\s+(.+)$/);
-            parts = m ? [m[1], m[2]] : [line];
+          await client.query('BEGIN');
+          try {
+            for (let idx = 0; idx < lines.length; idx++) {
+              const line = lines[idx];
+              if (idx === 0 && /^register/i.test(line)) continue;
+              let parts;
+              if (/[,;\t]/.test(line)) parts = line.split(/[,;\t]/).map((p) => p.trim().replace(/^["']|["']$/g, ''));
+              else {
+                const m = line.match(/^(\S+)\s+(.+)$/);
+                parts = m ? [m[1], m[2]] : [line];
+              }
+              if (parts.length < 2 || !parts[1]) { errors.push(`Line ${idx + 1}: missing name`); continue; }
+              const regNo = normalizeRegNo(parts[0]);
+              const name = parts[1].trim().toUpperCase().slice(0, 100);
+              if (regNo.length < 3 || name.length < 2) { errors.push(`Line ${idx + 1}: invalid register number or name`); continue; }
+              if (existingSet.has(regNo)) { skipped += 1; continue; }
+              existingSet.add(regNo);
+              const id = genId('usr');
+              await client.query(
+                `INSERT INTO public.${T.students} (id, reg_no, aliases, name, role, is_super_admin, in_roster, active, password_hash, must_change_password)
+                 VALUES ($1, $2, '{}', $3, 'student', false, true, true, NULL, true)`,
+                [id, regNo, name]
+              );
+              await client.query('INSERT INTO public.auth_directory (login_id, classroom_id, user_id) VALUES ($1, $2, $3)', [regNo, classroom.id, id]);
+              added += 1;
+            }
+            await client.query('COMMIT');
+            return { added, skipped, errors };
+          } catch (e) {
+            await client.query('ROLLBACK');
+            throw e;
           }
-          if (parts.length < 2 || !parts[1]) { errors.push(`Line ${idx + 1}: missing name`); return; }
-          const regNo = normalizeRegNo(parts[0]);
-          const name = parts[1].trim().toUpperCase();
-          if (regNo.length < 3 || name.length < 2) { errors.push(`Line ${idx + 1}: invalid register number or name`); return; }
-          if (existingSet.has(regNo)) { skipped += 1; return; }
-          existingSet.add(regNo);
-          const id = genId('usr');
-          toInsert.push({
-            id, reg_no: regNo, aliases: [], name: name.slice(0, 100),
-            role: 'student', is_super_admin: false, in_roster: true, active: true,
-            password_hash: null, must_change_password: true
-          });
-          dirInsert.push({ login_id: regNo, classroom_id: classroom.id, user_id: id });
         });
-
-        if (toInsert.length > 0) {
-          await sb(env, T.students, { method: 'POST', body: toInsert });
-          await sb(env, 'auth_directory', { method: 'POST', body: dirInsert });
-        }
-        return json({ added: toInsert.length, skipped, errors });
+        return json(result);
       }
 
       const studentMatch = pathname.match(/^\/api\/admin\/students\/([^/]+)$/);
       if (studentMatch && method === 'PUT') {
         const id = decodeURIComponent(studentMatch[1]);
-        const rows = await sb(env, `${T.students}?id=eq.${encodeURIComponent(id)}&limit=1`);
-        if (!Array.isArray(rows) || rows.length === 0) return json({ error: 'Account not found.' }, 404);
-        const target = rows[0];
+        const target = await queryOne(env, `SELECT * FROM public.${T.students} WHERE id = $1 LIMIT 1`, [id]);
+        if (!target) return json({ error: 'Account not found.' }, 404);
         if (target.is_super_admin && !user.is_super_admin) {
           return json({ error: 'Only the Super Admin (SURYA V M / BAM057) can modify the Super Admin account.' }, 403);
         }
@@ -1330,39 +1246,48 @@ export async function onRequest(context) {
         }
 
         if (target.role === 'admin' && target.active && !(role === 'admin' && active)) {
-          const otherAdmins = await sb(env, `${T.students}?role=eq.admin&active=eq.true&id=neq.${encodeURIComponent(id)}&select=id`);
-          if (!Array.isArray(otherAdmins) || otherAdmins.length === 0) {
-            return json({ error: 'Cannot remove admin access from the last active admin.' }, 409);
-          }
+          const otherAdmins = await queryAll(env, `SELECT id FROM public.${T.students} WHERE role = 'admin' AND active = true AND id <> $1`, [id]);
+          if (otherAdmins.length === 0) return json({ error: 'Cannot remove admin access from the last active admin.' }, 409);
         }
 
-        const patch = { reg_no: regNo, name, role, active, in_roster: inRoster, updated_at: new Date().toISOString() };
+        let passwordHash = target.password_hash;
+        let mustChangePassword = target.must_change_password;
         if (body.password && typeof body.password === 'string') {
           if (body.password.length < 6) return json({ error: 'Password must be at least 6 characters.' }, 400);
-          patch.password_hash = await hashPassword(body.password);
-          patch.must_change_password = false;
+          passwordHash = await hashPassword(body.password);
+          mustChangePassword = false;
           await revokeUserSessions(env, classroom.id, id, id === user.id ? tokenHash : null);
         }
         if (!active) await revokeUserSessions(env, classroom.id, id);
 
-        const updated = await sb(env, `${T.students}?id=eq.${encodeURIComponent(id)}`, {
-          method: 'PATCH',
-          headers: { Prefer: 'return=representation' },
-          body: patch
+        const updated = await withPg(env, async (client) => {
+          await client.query('BEGIN');
+          try {
+            const uRes = await client.query(
+              `UPDATE public.${T.students}
+               SET reg_no = $1, name = $2, role = $3, active = $4, in_roster = $5, password_hash = $6, must_change_password = $7, updated_at = now()
+               WHERE id = $8 RETURNING *`,
+              [regNo, name, role, active, inRoster, passwordHash, mustChangePassword, id]
+            );
+            if (regNo !== target.reg_no) {
+              await client.query('DELETE FROM public.auth_directory WHERE login_id = $1', [target.reg_no]);
+              await client.query('INSERT INTO public.auth_directory (login_id, classroom_id, user_id) VALUES ($1, $2, $3)', [regNo, classroom.id, id]);
+            }
+            await client.query('COMMIT');
+            return uRes.rows[0];
+          } catch (e) {
+            await client.query('ROLLBACK');
+            throw e;
+          }
         });
-        if (regNo !== target.reg_no) {
-          await sb(env, `auth_directory?login_id=eq.${encodeURIComponent(target.reg_no)}`, { method: 'DELETE' });
-          await sb(env, 'auth_directory', { method: 'POST', body: { login_id: regNo, classroom_id: classroom.id, user_id: id } });
-        }
-        return json({ student: sanitizeUserAdmin(updated[0], classroom.id) });
+        return json({ student: sanitizeUserAdmin(updated, classroom.id) });
       }
 
       const roleMatch = pathname.match(/^\/api\/admin\/students\/([^/]+)\/role$/);
       if (roleMatch && method === 'POST') {
         const id = decodeURIComponent(roleMatch[1]);
-        const rows = await sb(env, `${T.students}?id=eq.${encodeURIComponent(id)}&limit=1`);
-        if (!Array.isArray(rows) || rows.length === 0) return json({ error: 'Account not found.' }, 404);
-        const target = rows[0];
+        const target = await queryOne(env, `SELECT * FROM public.${T.students} WHERE id = $1 LIMIT 1`, [id]);
+        if (!target) return json({ error: 'Account not found.' }, 404);
         if (target.is_super_admin) {
           return json({ error: 'Super Admin access (SURYA V M / BAM057) cannot be removed.' }, 403);
         }
@@ -1371,20 +1296,18 @@ export async function onRequest(context) {
 
         if (target.role === 'admin' && nextRole === 'student') {
           if (id === user.id) return json({ error: 'You cannot remove your own admin role while signed in.' }, 409);
-          const otherAdmins = await sb(env, `${T.students}?role=eq.admin&active=eq.true&id=neq.${encodeURIComponent(id)}&select=id`);
-          if (!Array.isArray(otherAdmins) || otherAdmins.length === 0) {
-            return json({ error: 'Cannot remove admin access from the last active admin.' }, 409);
-          }
+          const otherAdmins = await queryAll(env, `SELECT id FROM public.${T.students} WHERE role = 'admin' AND active = true AND id <> $1`, [id]);
+          if (otherAdmins.length === 0) return json({ error: 'Cannot remove admin access from the last active admin.' }, 409);
         }
 
-        const updated = await sb(env, `${T.students}?id=eq.${encodeURIComponent(id)}`, {
-          method: 'PATCH',
-          headers: { Prefer: 'return=representation' },
-          body: { role: nextRole, password_hash: null, must_change_password: true, updated_at: new Date().toISOString() }
-        });
+        const updated = await queryOne(
+          env,
+          `UPDATE public.${T.students} SET role = $1, password_hash = NULL, must_change_password = true, updated_at = now() WHERE id = $2 RETURNING *`,
+          [nextRole, id]
+        );
         if (id !== user.id) await revokeUserSessions(env, classroom.id, id);
         return json({
-          student: sanitizeUserAdmin(updated[0], classroom.id),
+          student: sanitizeUserAdmin(updated, classroom.id),
           message: nextRole === 'admin'
             ? `${target.name} is now an Admin (password: ${getAdminDefaultPassword(env)}, will change password on login).`
             : `${target.name} is now a Student (uses Register Number on next login, then sets a password).`
@@ -1394,36 +1317,40 @@ export async function onRequest(context) {
       const resetMatch = pathname.match(/^\/api\/admin\/students\/([^/]+)\/reset-password$/);
       if (resetMatch && method === 'POST') {
         const id = decodeURIComponent(resetMatch[1]);
-        const rows = await sb(env, `${T.students}?id=eq.${encodeURIComponent(id)}&limit=1`);
-        if (!Array.isArray(rows) || rows.length === 0) return json({ error: 'Account not found.' }, 404);
-        if (rows[0].is_super_admin && !user.is_super_admin) {
+        const target = await queryOne(env, `SELECT * FROM public.${T.students} WHERE id = $1 LIMIT 1`, [id]);
+        if (!target) return json({ error: 'Account not found.' }, 404);
+        if (target.is_super_admin && !user.is_super_admin) {
           return json({ error: 'Only the Super Admin (SURYA V M / BAM057) can reset the Super Admin password.' }, 403);
         }
-        await sb(env, `${T.students}?id=eq.${encodeURIComponent(id)}`, {
-          method: 'PATCH',
-          body: { password_hash: null, must_change_password: true, updated_at: new Date().toISOString() }
-        });
+        await query(env, `UPDATE public.${T.students} SET password_hash = NULL, must_change_password = true, updated_at = now() WHERE id = $1`, [id]);
         await revokeUserSessions(env, classroom.id, id, id === user.id ? tokenHash : null);
-        return json({ ok: true, regNo: rows[0].reg_no, message: `Password reset for ${rows[0].reg_no}. They must set a new password on next sign-in.` });
+        return json({ ok: true, regNo: target.reg_no, message: `Password reset for ${target.reg_no}. They must set a new password on next sign-in.` });
       }
 
       if (studentMatch && method === 'DELETE') {
         const id = decodeURIComponent(studentMatch[1]);
         if (id === user.id) return json({ error: 'You cannot delete your own account while signed in.' }, 409);
-        const rows = await sb(env, `${T.students}?id=eq.${encodeURIComponent(id)}&limit=1`);
-        if (!Array.isArray(rows) || rows.length === 0) return json({ error: 'Account not found.' }, 404);
-        if (rows[0].is_super_admin) {
+        const target = await queryOne(env, `SELECT * FROM public.${T.students} WHERE id = $1 LIMIT 1`, [id]);
+        if (!target) return json({ error: 'Account not found.' }, 404);
+        if (target.is_super_admin) {
           return json({ error: 'The Super Admin account (SURYA V M / BAM057) cannot be deleted.' }, 403);
         }
-        if (rows[0].role === 'admin' && rows[0].active) {
-          const otherAdmins = await sb(env, `${T.students}?role=eq.admin&active=eq.true&id=neq.${encodeURIComponent(id)}&select=id`);
-          if (!Array.isArray(otherAdmins) || otherAdmins.length === 0) {
-            return json({ error: 'Cannot delete the last active admin account.' }, 409);
-          }
+        if (target.role === 'admin' && target.active) {
+          const otherAdmins = await queryAll(env, `SELECT id FROM public.${T.students} WHERE role = 'admin' AND active = true AND id <> $1`, [id]);
+          if (otherAdmins.length === 0) return json({ error: 'Cannot delete the last active admin account.' }, 409);
         }
-        await sb(env, `${T.students}?id=eq.${encodeURIComponent(id)}`, { method: 'DELETE' });
-        await sb(env, `auth_directory?classroom_id=eq.${encodeURIComponent(classroom.id)}&user_id=eq.${encodeURIComponent(id)}`, { method: 'DELETE' });
-        await revokeUserSessions(env, classroom.id, id);
+        await withPg(env, async (client) => {
+          await client.query('BEGIN');
+          try {
+            await client.query(`DELETE FROM public.${T.students} WHERE id = $1`, [id]);
+            await client.query('DELETE FROM public.auth_directory WHERE classroom_id = $1 AND user_id = $2', [classroom.id, id]);
+            await client.query('DELETE FROM public.sessions WHERE classroom_id = $1 AND user_id = $2', [classroom.id, id]);
+            await client.query('COMMIT');
+          } catch (e) {
+            await client.query('ROLLBACK');
+            throw e;
+          }
+        });
         return json({ ok: true });
       }
 
@@ -1433,7 +1360,7 @@ export async function onRequest(context) {
     return json({ error: 'API endpoint not found.' }, 404);
   } catch (err) {
     const status = err && Number.isInteger(err.status) ? err.status : 500;
-    if (status >= 500) console.error('[ClassPoll API error]', err);
+    if (status >= 500) console.error('[LostPoll PG API error]', err);
     return json({ error: status >= 500 ? 'Something went wrong on the server. Please try again.' : err.message }, status);
   }
 }

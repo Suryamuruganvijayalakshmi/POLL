@@ -1,12 +1,15 @@
 {
-  "name": "classpoll",
-  "version": "1.0.0",
-  "description": "Simple, mobile-friendly, privacy-first classroom polls and sign-ups.",
-  "main": "server.js",
+  "name": "lostpoll",
+  "version": "2.0.0",
+  "description": "LostPoll by Zenithway Solutions — Real-time multi-classroom polling backed by pure PostgreSQL.",
+  "main": "src/worker.js",
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js",
     "reset-data": "node scripts/reset-data.js"
+  },
+  "dependencies": {
+    "pg": "^8.13.1"
   },
   "engines": {
     "node": ">=18.0.0"

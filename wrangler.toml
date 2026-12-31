@@ -1,16 +1,24 @@
 name = "classpoll-bam"
 main = "src/worker.js"
 compatibility_date = "2024-11-01"
+compatibility_flags = ["nodejs_compat"]
 
 [assets]
 directory = "./public"
 binding = "ASSETS"
 run_worker_first = ["/", "/index.html", "/api/*", "/robots.txt", "/sitemap.xml"]
 
-# Add these in Cloudflare Dashboard -> Settings -> Variables and Secrets (encrypted):
-#   SUPABASE_URL              = https://your-project-ref.supabase.co
-#   SUPABASE_SERVICE_ROLE_KEY = eyJ... (Supabase -> Project Settings -> API -> service_role)
+# Pure PostgreSQL configuration (NO Supabase required!):
+#
+# Option 1 (Recommended on Cloudflare Workers — works with ANY PostgreSQL host):
+#   Create a Hyperdrive config pointing to your PostgreSQL server and uncomment:
+#   [[hyperdrive]]
+#   binding = "HYPERDRIVE"
+#   id = "YOUR_HYPERDRIVE_CONFIG_ID"
+#
+# Option 2 (Direct DATABASE_URL Secret in Cloudflare Dashboard -> Settings -> Variables and Secrets):
+#   DATABASE_URL = postgresql://USER:PASSWORD@HOST:5432/lostpoll
 #
 # Optional:
-#   ADMIN_DEFAULT_PASSWORD    = AIML@2029   (default if unset)
-#   SESSION_TTL_DAYS          = 30
+#   ADMIN_DEFAULT_PASSWORD = AIML@2029   (default if unset)
+#   SESSION_TTL_DAYS       = 30

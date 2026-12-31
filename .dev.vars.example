@@ -1,6 +1,5 @@
-# Copy this file to .dev.vars for local Wrangler testing (`npx wrangler dev`).
-# Do NOT commit .dev.vars to GitHub!
-SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co
-SUPABASE_SERVICE_ROLE_KEY=YOUR_SUPABASE_SERVICE_ROLE_KEY
+# Local Wrangler dev variables (copy to .dev.vars — gitignored!)
+# Run postgres/schema.sql in pgAdmin first.
+DATABASE_URL=postgresql://postgres:YOUR_PASSWORD@localhost:5432/lostpoll
 ADMIN_DEFAULT_PASSWORD=AIML@2029
 SESSION_TTL_DAYS=30
