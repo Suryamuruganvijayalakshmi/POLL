@@ -2738,5 +2738,11 @@
     if (state.activeTab === 'participants' && state.participantsData) drawCharts();
   });
 
+  if ('serviceWorker' in navigator && window.location.protocol === 'https:') {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('/sw.js').catch(() => { /* ignore */ });
+    });
+  }
+
   init();
 })();
