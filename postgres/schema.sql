@@ -7,7 +7,8 @@
 -- PostgreSQL 14+ installation (local pgAdmin, Neon, Railway, Render, VPS).
 -- ============================================================================
 
-create extension if not exists pgcrypto;
+-- PostgreSQL 14+ (including PostgreSQL 19) has gen_random_uuid() built in,
+-- so no extra extensions (like pgcrypto) are required.
 
 -- ----------------------------------------------------------------------------
 -- 1. DROP PREVIOUS TABLES & FUNCTIONS (clean rebuild)
